@@ -4,21 +4,22 @@ Goal: a solid_gemc geometry `geometry/ec_FA_sPHENIX_EMCal` that replaces the for
 `geometry/ec_segmented_separated` with reused sPHENIX barrel EMCal blocks. Same z (old EC front
 surface), similar transverse size. Layout idea: `HELIA_ECal_options_latest.pdf` (X. Zheng, 2026-12-16).
 
-Status (2026-12-17): Phases 0, 1 and 2 done. **Waiting at Gate 1** (decisions 8 and 12 open): `layout_study.md`. Recommended S2 = S2chexr (slide pattern + corner extensions from leftovers, 16 cuts, 5.3 % empty, orientation A, readout shift applied). Cutting-heavy layouts L1-L4: `layout_cutting.md`.
+Status (2026-12-18): PVDIS layout under discussion: `layout_pvdis.md`. No-cut candidates S1 (slide pattern + corner columns, all 64 half-sectors, 6.0 % empty) and P2 (square hole, 60 half-sectors); iron limit at R 270 cm set aside for now.
+Earlier status (2026-12-17): Phases 0, 1 and 2 done. **Waiting at Gate 1** (decisions 8 and 12 open): `layout_sidis.md`. Recommended S2 = S2chexr (slide pattern + corner extensions from leftovers, 16 cuts, 5.3 % empty, orientation A, readout shift applied). Cutting-heavy layouts L1-L4: removed 2026-12-18 at the user's request (write-up, tables, figures and code).
 History in `log.md`, newest first.
 
 ## Decisions (user, 2026-12-17)
 
 | # | Topic | Decision |
 |---|---|---|
-| 1 | Configuration | **SIDIS FA first** (used by `script/solid_JPsi*_lite_full.gcard`). PVDIS FA later as a parameter variation. |
+| 1 | Configuration | SIDIS FA first (used by `script/solid_JPsi*_lite_full.gcard`). **2026-12-18: user switched to designing the PVDIS FA layout** (R 100 cm inner, rough 250 cm outer): `layout_pvdis.md`. The SIDIS study is kept as the record. |
 | 2 | z anchor | The new EMCal's **upstream-most surface sits at the old EC front surface**. SIDIS FA: front of the old Pb shield, z = 439.742 − 0.56 = **439.182 cm**. PVDIS FA: 332.742 − 0.56 = **332.182 cm**. |
 | 3 | Preshower, shield, support | **Dropped** for now. The new geometry is the EMCal only. |
 | 4 | Block material, Phase 3 | **Homogenized W/epoxy + fiber mixture** (correct average density, X0, Molière radius). Replaced by W/epoxy plus fiber daughters in Phase 4. |
 | 5 | Layout source | Build our own layout, **using the slides as inspiration** (the slides are "not to scale"). |
 | 6 | TDR | Read the **EMCal chapter only**, PDF route (route 3 of the paper-reading note), as a cross-check. The geometry XML is the primary source. |
 | 7 | Orientation | **Preferred: SiPM end facing the target** (orientation A below). Orientation B is kept as the alternative, and every layout result is reported for both. |
-| 8 | Layout baseline (Gate 1, 2026-12-18) | TBD: S1 or S2 (`layout_study.md`). |
+| 8 | Layout baseline (Gate 1, 2026-12-18) | TBD: S1 or S2 (`layout_sidis.md`). |
 | 9 | Corner extensions | **Reuse cut-off leftover runs** before cutting fresh half-sectors: fewer cuts, larger angles in the corners accepted. |
 | 10 | Readout space vs FA MRPC | **Shift the EMCal downstream** so its 7.5 cm readout space (TDR: LG + SiPM boards + cables) starts at the old EC front, z = 439.18 cm. LG tips at 439.18 + 4.96 = 444.14 cm. |
 | 11 | Clearance between bars / pieces | **5 mm** assumed. |

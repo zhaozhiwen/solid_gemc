@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Figures for layout_study.md, rebuilt from the piece tables written by layout_study.py (no re-packing).
+"""Figures for layout_sidis.md and layout_pvdis.md, rebuilt from the piece tables written by layout_study.py (no re-packing).
 
-Usage: python3 -I layout_figs.py   (run in this folder; writes layout/figs/*.png)
+Usage: python3 -I layout_figs.py [SIDIS|PVDIS]   (run in this folder; default SIDIS)
+  SIDIS: layout/sidis/figs/*.png and module/figs/unit_half_sector.png;  PVDIS: layout/pvdis/figs/*.png
 """
 import csv
 import math
 import os
-import re
 import sys
 
 import numpy as np
@@ -19,7 +19,8 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt  # noqa: E402
 from matplotlib.collections import PolyCollection  # noqa: E402
 
-OUT = 'layout/figs'
+OUT = 'layout/sidis/figs'
+LAYDIR = 'layout/sidis'
 CMAP = plt.get_cmap('tab10')
 MRPC_Z = (433.585, 436.415)       # FA MRPC in the lite gcard (z = 435 +- 1.415 cm)
 READOUT = 7.5                      # TDR Fig. 3.12: light guides + electronics + cables, cm
@@ -28,7 +29,7 @@ READOUT = 7.5                      # TDR Fig. 3.12: light guides + electronics +
 def load_layout(rows, tag):
     pcs = {}
     placed = []
-    for r in csv.DictReader(open(f'layout/{tag}_pieces.csv')):
+    for r in csv.DictReader(open(f'{LAYDIR}/{tag}_pieces.csv')):
         key = (int(r['type']), int(r['half']), bool(int(r['turn_az'])), r['orient'], r.get('etas', ''))
         if key not in pcs:
             etas = [int(e) for e in r['etas'].split()] if r.get('etas') else None
@@ -47,10 +48,7 @@ def depth_image(placed, x0, x1, y0, y1, pix):
     D /= np.linalg.norm(D, axis=1)[:, None]
     p = np.empty(X.size)
     p[order] = ls.trace(np.concatenate([q.V for q in placed]), np.array([0, 0, ls.ZT]), D)
-    img = (p / ls.X0).reshape(X.shape)
-    R = np.hypot(X, Y)
-    img[(R < ls.RMIN) | (R > ls.RMAX)] = np.nan
-    return img
+    return (p / ls.X0).reshape(X.shape)
 
 
 def fig_unit(rows):
@@ -78,12 +76,13 @@ def fig_unit(rows):
     ax.set_xlim(-3, 152)
     ax.set_ylim(84, 121)
     fig.tight_layout()
-    fig.savefig(f'{OUT}/unit_half_sector.png', dpi=110)
+    os.makedirs('module/figs', exist_ok=True)
+    fig.savefig('module/figs/unit_half_sector.png', dpi=110)
     plt.close(fig)
 
 
-def fig_front(placed, tag, title):
-    fig, ax = plt.subplots(1, 2, figsize=(17, 7.6))
+def draw_blocks(ax, placed):
+    """blocks projected from the target onto the front plane, coloured by piece type"""
     polys, cols, ec = [], [], []
     for p in placed:
         for b in range(len(p.V)):
@@ -92,31 +91,59 @@ def fig_front(placed, tag, title):
             polys.append(ls.hull2d(np.stack([v[:, 0] * s, v[:, 1] * s], 1)))
             cols.append(CMAP(p.pc.btype[b] - 1))
             ec.append('k' if p.pc.orient == 'A' else 'w')
-    ax[0].add_collection(PolyCollection(polys, facecolors=cols, edgecolors=ec, linewidths=0.12))
+    ax.add_collection(PolyCollection(polys, facecolors=cols, edgecolors=ec, linewidths=0.12))
     for k in range(1, 7):
-        ax[0].plot([], [], 's', color=CMAP(k - 1), label=f'piece type {k}')
-    ax[0].legend(loc='upper right', fontsize=8, framealpha=0.9)
+        ax.plot([], [], 's', color=CMAP(k - 1), label=f'piece type {k}')
+    ax.legend(loc='upper right', fontsize=8, framealpha=0.9)
+
+
+def fig_patterns(rows, items, name):
+    """block patterns of several layouts side by side (no depth map, no run labels)"""
+    fig, ax = plt.subplots(1, len(items), figsize=(7.2 * len(items), 7.6))
+    for a, (tag, title) in zip(ax, items):
+        draw_blocks(a, load_layout(rows, tag))
+        for r in (ls.RMIN, ls.RMAX):
+            a.add_patch(plt.Circle((0, 0), r, fill=False, color='r', lw=1.0))
+        a.set_aspect('equal')
+        a.set_xlim(-ls.RMAX - 45, ls.RMAX + 45)
+        a.set_ylim(-ls.RMAX - 45, ls.RMAX + 45)
+        a.set_xlabel('X (cm)')
+        a.set_ylabel('Y (cm)')
+        a.set_title(title, fontsize=12)
+    fig.tight_layout()
+    fig.savefig(f'{OUT}/{name}.png', dpi=90)
+    plt.close(fig)
+
+
+def fig_front(placed, tag, title):
+    fig, ax = plt.subplots(1, 2, figsize=(17, 7.6))
+    draw_blocks(ax[0], placed)
     for p in placed:
         if p.pc.label:
             c = p.V.reshape(-1, 3).mean(0)
             s = ls.L / (c[2] - ls.ZT)
-            ax[0].text(c[0] * s, c[1] * s, p.pc.label, ha='center', va='center', fontsize=6.5, color='w', weight='bold')
+            vertical = np.ptp(p.proj(1)) > 1.5 * np.ptp(p.proj(0))     # runs turned 90 deg: label along the run
+            ax[0].text(c[0] * s, c[1] * s, p.pc.label, ha='center', va='center', fontsize=6.5, color='w', weight='bold',
+                       rotation=90 if vertical else 0)
     ax[0].set_title('blocks as seen from the target (projected to the front plane)')
-    img = depth_image(placed, 0, 225, -225, 225, 0.5)
-    im = ax[1].imshow(img, origin='lower', extent=(0, 225, -225, 225), cmap='viridis', vmin=0, vmax=24,
+    # the whole area the blocks cover (projected), not only the nominal annulus
+    ex = math.ceil(max(p.proj(0).max() for p in placed)) + 5
+    ey = math.ceil(max(np.abs(p.proj(1)).max() for p in placed)) + 5
+    img = depth_image(placed, 0, ex, -ey, ey, 0.5)
+    im = ax[1].imshow(img, origin='lower', extent=(0, ex, -ey, ey), cmap='viridis', vmin=0, vmax=24,
                       interpolation='nearest')
     fig.colorbar(im, ax=ax[1], label='absorber along the straight track from the target (X0)')
-    ax[1].set_title('absorber depth seen from the target (right half, 0.5 cm pixels)')
+    ax[1].set_title('absorber depth from the target, right half (red: nominal annulus)')
     for a in ax:
         for r in (ls.RMIN, ls.RMAX):
             a.add_patch(plt.Circle((0, 0), r, fill=False, color='r', lw=1.0))
         a.set_aspect('equal')
         a.set_xlabel('X (cm)')
         a.set_ylabel('Y (cm)')
-    ax[0].set_xlim(-265, 265)
-    ax[0].set_ylim(-265, 265)
-    ax[1].set_xlim(0, 230)
-    ax[1].set_ylim(-230, 230)
+    ax[0].set_xlim(-ls.RMAX - 45, ls.RMAX + 45)
+    ax[0].set_ylim(-ls.RMAX - 45, ls.RMAX + 45)
+    ax[1].set_xlim(0, ex)
+    ax[1].set_ylim(-ey, ey)
     fig.suptitle(title, fontsize=13)
     fig.tight_layout()
     fig.savefig(f'{OUT}/{tag}_front.png', dpi=100)
@@ -134,20 +161,23 @@ def fig_top(placed, tag, title, ybar=-141):
         for b in range(1, len(p.V), 4):
             ax.fill(*ls.hull2d(p.V[b][:, [0, 2]]).T, color=CMAP(p.pc.btype[b] - 1), alpha=0.8, ec='k', lw=0.3)
             ax.fill(*ls.hull2d(p.F[b][:, [0, 2]]).T, color='0.55', ec='k', lw=0.3)
-    ax.axhspan(*MRPC_Z, color='orange', alpha=0.5)
+    xt = ls.RMAX + 35
+    z0 = ls.ZF - 14
+    if ls.SETUP == 'SIDIS':
+        ax.axhspan(*MRPC_Z, color='orange', alpha=0.5)
+        ax.text(-xt, MRPC_Z[1] + 0.3, 'FA MRPC (lite gcard)', fontsize=9, color='darkorange')
     if '_A_' in tag:
         ax.axhspan(ls.ZF, ls.ZF + ls.READOUT, facecolor='none', hatch='///', edgecolor='0.4', lw=0)
-        ax.text(255, ls.ZF + 1.2, 'readout space (SiPM boards, cables)', fontsize=9, color='0.3', ha='right')
-    ax.text(-255, MRPC_Z[1] + 0.3, 'FA MRPC (lite gcard)', fontsize=9, color='darkorange')
+        ax.text(xt, ls.ZF + 1.2, 'readout space (SiPM boards, cables)', fontsize=9, color='0.3', ha='right')
     ax.axhline(ls.ZF, color='b', lw=0.8)
-    ax.text(-255, ls.ZF + 0.4, 'old EC front z = 439.2', fontsize=9, color='b')
+    ax.text(-xt, ls.ZF + 0.4, f'old EC front z = {ls.ZF:.1f}', fontsize=9, color='b')
     ax.axhline(ls.ZEND_OLD, color='b', lw=0.8, ls='--')
-    ax.text(-255, ls.ZEND_OLD - 2.2, 'old EC back z = 489.7', fontsize=9, color='b')
-    for u in np.linspace(-220, 220, 23):
-        ax.plot([u * (425 - ls.ZT) / ls.L, u * (ls.ZEND_OLD + 3 - ls.ZT) / ls.L], [425, ls.ZEND_OLD + 3], 'r-', lw=0.35)
+    ax.text(-xt, ls.ZEND_OLD - 2.2, f'old EC back z = {ls.ZEND_OLD:.1f}', fontsize=9, color='b')
+    for u in np.linspace(-ls.RMAX, ls.RMAX, 23):
+        ax.plot([u * (z0 - ls.ZT) / ls.L, u * (ls.ZEND_OLD + 3 - ls.ZT) / ls.L], [z0, ls.ZEND_OLD + 3], 'r-', lw=0.35)
     ax.set_aspect('equal')
-    ax.set_xlim(-260, 260)
-    ax.set_ylim(425, ls.ZEND_OLD + 3)
+    ax.set_xlim(-ls.RMAX - 40, ls.RMAX + 40)
+    ax.set_ylim(z0, ls.ZEND_OLD + 3)
     ax.set_xlabel('X (cm)')
     ax.set_ylabel('z (cm)')
     ax.set_title(f'{title}: top view of the bar at Y = {yb:.0f} cm (one phi column). Grey = light guides '
@@ -166,12 +196,13 @@ def fig_side(placed, tag, title):
                 continue
             ax.fill(*ls.hull2d(p.V[b][:, [1, 2]]).T, color=CMAP(p.pc.btype[b] - 1), alpha=0.8, ec='k', lw=0.3)
             ax.fill(*ls.hull2d(p.F[b][:, [1, 2]]).T, color='0.55', ec='k', lw=0.3)
-    for u in np.linspace(-220, 220, 23):
-        ax.plot([u * (430 - ls.ZT) / ls.L, u * (480 - ls.ZT) / ls.L], [430, 480], 'r-', lw=0.35)
+    z0, z1 = ls.ZF - 9, ls.ZF + 41
+    for u in np.linspace(-ls.RMAX, ls.RMAX, 23):
+        ax.plot([u * (z0 - ls.ZT) / ls.L, u * (z1 - ls.ZT) / ls.L], [z0, z1], 'r-', lw=0.35)
     ax.axhline(ls.ZF, color='b', lw=0.8)
     ax.set_aspect('equal')
-    ax.set_xlim(-245, 245)
-    ax.set_ylim(430, 480)
+    ax.set_xlim(-ls.RMAX - 25, ls.RMAX + 25)
+    ax.set_ylim(z0, z1)
     ax.set_xlabel('Y (cm)')
     ax.set_ylabel('z (cm)')
     ax.set_title(f'{title}: side view (YZ) of the blocks at X = 25-31 cm (one eta position); '
@@ -181,54 +212,7 @@ def fig_side(placed, tag, title):
     plt.close(fig)
 
 
-def fig_zoom(layouts):
-    fig, ax = plt.subplots(1, len(layouts), figsize=(4.6 * len(layouts), 5))
-    for a, (tag, title, placed) in zip(ax, layouts):
-        img = depth_image(placed, 100, 160, -150, -90, 0.1)
-        im = a.imshow(img, origin='lower', extent=(100, 160, -150, -90), cmap='viridis', vmin=0, vmax=24,
-                      interpolation='nearest')
-        a.set_title(title, fontsize=10)
-        a.set_xlabel('X (cm)')
-    ax[0].set_ylabel('Y (cm)')
-    fig.colorbar(im, ax=ax, label='absorber along track (X0)', shrink=0.8)
-    fig.suptitle('Zoom 60 x 60 cm (0.1 cm pixels): cracks seen from the target. Dark lines = tracks that miss absorber', fontsize=12)
-    fig.savefig(f'{OUT}/zoom_cracks.png', dpi=100, bbox_inches='tight')
-    plt.close(fig)
-
-
-def fig_per_type():
-    def parse(fn, which):
-        txt = open(fn).read()
-        secs = re.split(r'\n## ', txt)
-        sec = [s for s in secs if s.startswith(which)][0]
-        out = {}
-        for m in re.finditer(r'type (\d): \d+ pieces, incidence median ([\d.]+), max [\d.]+ deg; rays mainly in this type: \d+, '
-                             r'depth median ([\d.]+) X0, < 15 X0 ([\d.]+)', sec):
-            out[int(m.group(1))] = tuple(float(m.group(i)) for i in (2, 3, 4))
-        return out
-    d1 = parse('layout/summary_A_cover_gap0.5_L1_L2_L3_L4.md', 'L1,')
-    d2 = parse('layout/summary_A_cover_gap0.5_L1_L2_L3_L4.md', 'L2,')
-    k = np.arange(1, 7)
-    fig, ax = plt.subplots(1, 2, figsize=(13, 4.3))
-    ax[0].plot(k, [d1[i][0] for i in k], 'o-', label='L1 native tilt')
-    ax[0].plot(k, [d2[i][0] for i in k], 's-', label='L2 re-aimed')
-    ax[0].set_ylabel('median track-vs-fiber angle (deg)')
-    ax[0].set_title('incidence angle per piece type')
-    ax[1].plot(k, [d1[i][1] for i in k], 'o-', label='L1 native tilt')
-    ax[1].plot(k, [d2[i][1] for i in k], 's-', label='L2 re-aimed')
-    ax[1].axhline(20.1, color='0.5', ls=':', label='sPHENIX design (TDR 20.1 X0)')
-    ax[1].set_ylabel('median absorber depth along track (X0)')
-    ax[1].set_title('depth seen by tracks, per piece type')
-    for a in ax:
-        a.set_xlabel('piece type (1 = sector centre, 6 = sector end)')
-        a.legend()
-        a.grid(alpha=0.3)
-    fig.tight_layout()
-    fig.savefig(f'{OUT}/per_type.png', dpi=100)
-    plt.close(fig)
-
-
-def fig_empty(rows, items):
+def fig_empty(rows, items, name='empty_S1_vs_S2'):
     """where tracks see no absorber: S1 vs S2 (random rays, as in the summary numbers)"""
     fig, ax = plt.subplots(1, len(items), figsize=(7.5 * len(items), 7.5))
     for a, (tag, title, gap) in zip(ax, items):
@@ -240,18 +224,20 @@ def fig_empty(rows, items):
         for r in (ls.RMIN, ls.RMAX):
             a.add_patch(plt.Circle((0, 0), r, fill=False, color='k', lw=0.8))
         a.set_aspect('equal')
-        a.set_xlim(-235, 235)
-        a.set_ylim(-235, 235)
+        a.set_xlim(-ls.RMAX - 15, ls.RMAX + 15)
+        a.set_ylim(-ls.RMAX - 15, ls.RMAX + 15)
         a.set_xlabel('X (cm)')
         a.set_ylabel('Y (cm)')
         a.set_title(f'{title}\nred = tracks with no absorber: {z.mean() * 100:.1f} % of the annulus', fontsize=11)
     fig.tight_layout()
-    fig.savefig(f'{OUT}/empty_S1_vs_S2.png', dpi=90)
+    fig.savefig(f'{OUT}/{name}.png', dpi=90)
     plt.close(fig)
 
 
-def main_s1():
+def main_sidis():
+    os.makedirs(OUT, exist_ok=True)
     rows = ls.load_blocks('module/sphenix_sector_blocks.csv')
+    fig_unit(rows)
     ls.GAP = 0.5
     for tag, title, figs in (('S1_A_tol6', 'S1 (slide p9 style), runs end within R 220 + 6 cm', 'fts'),
                              ('S1_A_tol30', 'S1 (slide p9 style), runs may overhang R 220 by up to 30 cm (fewest cuts)', 'ft'),
@@ -271,31 +257,37 @@ def main_s1():
                      ('S2chexr_A_tol30', 'S2r (extensions from leftovers, 16 cuts)', 0.5)])
 
 
-def main():
-    if sys.argv[1:] == ['S1']:
-        return main_s1()
+def main_pvdis():
+    global OUT, LAYDIR
+    ls.SETUP = 'PVDIS'
+    ls.ZT, ls.ZF, ls.RMIN, ls.RMAX, ls.ZEND_OLD = ls.SETUPS['PVDIS']
+    ls.L = ls.ZF - ls.ZT
+    LAYDIR, OUT = 'layout/pvdis', 'layout/pvdis/figs'
     os.makedirs(OUT, exist_ok=True)
     rows = ls.load_blocks('module/sphenix_sector_blocks.csv')
-    fig_unit(rows)
-    fig_per_type()
-    lays = {}
-    for tag, title in (('L1_A_cover', 'L1: native tilt, flat bars, SiPM facing target'),
-                       ('L1_A_cover_gap0.1', 'L1 with 1 mm clearance'),
-                       ('L1_A_inside', 'L1, kept inside R = 220 cm'),
-                       ('L1_B_cover', 'L1 with SiPM downstream (orientation B)'),
-                       ('L2_A_cover', 'L2: pieces re-aimed at the target'),
-                       ('L3_A_cover', 'L3: re-aimed, rows alternate SiPM up/down')):
-        ls.GAP = 0.1 if 'gap0.1' in tag else 0.5
+    ls.GAP = 0.5
+    for tag, title, figs, yb in (('S1_A_tol30', 'PVDIS S1: slide pattern, whole half-sectors + corner columns turned 90 deg '
+                                                 '(0 cuts, all 64)', 'f', -54),
+                                 ('P1_A_pw', 'PVDIS P1 pinwheel of uncut half-sectors (0 cuts)', 'fts', -54),
+                                 ('P2_A_pw', 'PVDIS P2 pinwheel with a square hole (0 cuts)', 'f', -54)):
         placed = load_layout(rows, tag)
-        lays[tag] = (title, placed)
-        if tag in ('L1_A_cover', 'L1_A_inside', 'L2_A_cover', 'L3_A_cover'):
+        if 'f' in figs:
             fig_front(placed, tag, title)
-        if tag in ('L1_A_cover', 'L1_B_cover', 'L2_A_cover'):
-            fig_top(placed, tag, title)
-        if tag in ('L1_A_cover', 'L3_A_cover'):
+        if 't' in figs:
+            fig_top(placed, tag, title, ybar=yb)
+            fig_top(placed, tag + '_y142', title, ybar=142)
+        if 's' in figs:
             fig_side(placed, tag, title)
         print('done', tag, flush=True)
-    fig_zoom([(t, lays[t][0], lays[t][1]) for t in ('L1_A_cover', 'L1_A_cover_gap0.1', 'L2_A_cover', 'L3_A_cover')])
+    fig_patterns(rows, [('S1_A_tol30', 'S1: slide pattern + corner columns (0 cuts)'),
+                        ('P1_A_pw', 'P1: pinwheel, round hole (0 cuts)'),
+                        ('P2_A_pw', 'P2: pinwheel, square hole (0 cuts)')], name='patterns_S1_P1_P2')
+
+
+def main():
+    if sys.argv[1:] == ['PVDIS']:
+        return main_pvdis()
+    return main_sidis()
 
 
 if __name__ == '__main__':

@@ -2,6 +2,127 @@
 
 Newest first. Insert each entry directly below this paragraph.
 
+## 2026-12-18 — depth plots show the whole covered area; layout_pvdis.md reviewed
+
+- `layout_figs.py`:
+  - the depth panel of the front figures is no longer masked to R 100-250; it spans the projected extent of all blocks
+    (red circles mark the nominal annulus);
+  - run labels on runs turned 90 deg are drawn vertically.
+  - SIDIS and PVDIS figures regenerated.
+- `layout_pvdis.md`, after an advisor review for mistakes and clarity:
+  - piece-6 depth 35-40 % (the old 35-43 % included the removed layouts);
+  - P2's open corners add about 7 % (9.9 % in total);
+  - P2 arm about 145 x 315 cm, not 145 x 350 (measured), with a small pocket at each outer corner;
+  - P1: the two upper bars nearest Y = 0 sit on the hole circle;
+  - S1 corner columns: piece 1 next to the hole rows;
+  - all three layouts reach a physical R of 336-340 cm;
+  - S1 bars are whole sectors too;
+  - "radial" replaced by "run outward" (bars of one arm are parallel);
+  - flipped-bar cost measured: +3-7 deg median, not "about 10";
+  - square written as 211 x 211 cm;
+  - added a terms list and column definitions;
+  - readout space spelled out (2.54 cm LG + 4.96 cm boards);
+  - P1's role stated in question 1.
+
+## 2026-12-18 — layout_pvdis.md: S2r dropped from the comparison, pattern figure, summary merged
+
+User request:
+- S2r row and its S2-only notes removed from the table;
+- the empty-area map replaced by `layout/pvdis/figs/patterns_S1_P1_P2.png` (block patterns, from `layout_figs.py`
+  `fig_patterns`; `fig_front` now shares its `draw_blocks`);
+- the "Short answer" rewritten into the top of section 1.
+
+The S2 outputs stay in `layout/pvdis/` (not shown in the md).
+
+## 2026-12-18 — layout_pvdis.md: comparison moved to the top
+
+User request. The comparison is now section 1, right after the short answer; sections 2-5 renumbered
+(the iron limit stays section 6).
+
+## 2026-12-18 — L1-L4 removed; files renamed to match content
+
+User: yes to deleting the L1-L4 material and to the rename proposal.
+
+- Deleted: L1-L4 piece tables, summaries (including `summary_B_cover_gap0.5_L1.md`), quick-looks and figures (`L*`,
+  `per_type.png`, `zoom_cracks.png`).
+  - `layout_study.py`: removed the L1-L4 builder, `aim_rotation`, `x_segment`, `DELTA` and `--envelope`; the default
+    layout is S1.
+  - `layout_figs.py`: removed `fig_per_type`, `fig_zoom` and the L main; `layout_figs.py` [SIDIS|PVDIS], default SIDIS.
+- Renamed:
+  - `layout_study.md` -> `layout_sidis.md`;
+  - SIDIS outputs `layout/{S*,summary_*}` -> `layout/sidis/`, and `layout/figs/` -> `layout/sidis/figs/`;
+  - `layout/figs/unit_half_sector.png` -> `module/figs/`;
+  - `layout/figs/slide_p9_pvdis.png` -> `layout/`;
+  - `layout/validate.md` and `.png` -> `module/validate_native_sector.md` and `.png` (`validate` now writes that name).
+- Updated: links and paths in the md files, the readme commands and structure, and `.gitignore` (`layout/*/*_front.png`,
+  `layout/*/*_views.png`).
+- Checks:
+  - every md image link and backticked path resolves;
+  - `validate` rerun into `module/` gives an identical md;
+  - `layout_figs.py` (SIDIS) and `layout_figs.py PVDIS` rerun: git sees the moved SIDIS figures as 100 % identical renames.
+- Older log entries keep the old names.
+
+## 2026-12-18 — layout_cutting.md removed
+
+User: `layout_cutting.md` is not needed any more. Deleted. References removed from `layout_study.md` and `readme.md`;
+`PLAN.md` notes it. The L1-L4 tables, figures and code paths are still in place (pending the user's call).
+
+## 2026-12-18 — PVDIS: old S1 and S1v removed, S1nv renamed S1
+
+User request: remove S1v and the old PVDIS S1, keep S1nv only, renamed S1.
+
+- `layout_study.py`: `S1` under `--setup PVDIS` now builds with flags `nv` (whole runs + corner columns). The SIDIS S1
+  is unchanged (pieces identical on rerun).
+- `layout/pvdis/`:
+  - deleted the old S1, S1v and S1nv outputs and figures, and the empty-map figures that showed them;
+  - reran S1 (same numbers as S1nv: 0 cuts, 64 half-sectors, 6.0 % empty) and S2x/S2chex/S2chexr (summary now without S1).
+- `layout_pvdis.md`: one S1 section; comparison table and empty map are S1 / P1 / P2.
+
+## 2026-12-18 — PVDIS: S1 corners filled without cuts (S1nv), square-hole pinwheel (P2)
+
+Request:
+- fill the S1 corners with leftover sectors turned 90° about z;
+- design a P1-like layout with a square inner hole (easier support);
+- then: no cuts at all; the outer edge need not be round.
+
+- `layout_study.py`:
+  - S1 flags `v` (corner columns: runs turned 90° about z, set down onto the hole rows) and `n` (no cuts: whole runs only; corners get an equal share of the spare half-sectors);
+  - `S1<flags>` now accepted;
+  - P2 = pinwheel with every bar starting on a square.
+- Results (`layout_pvdis.md`):
+
+  | Layout | Cuts | Half-sectors | Empty |
+  |---|---|---|---|
+  | S1v | 12 | 52 | 8.9% (record) |
+  | S1nv | 0 | 64 (all) | 6.0% |
+  | P2 | 0 | 60 | 9.9% (2.9% outside the square, which is 2 × 105 cm) |
+
+- First S1nv run filled corners greedily (5, 5, 4, 2 columns); fixed with an equal share per corner (4 each).
+
+## 2026-12-18 — PVDIS FA layout: S1 rethought as a pinwheel (P1)
+
+Request: design the PVDIS FAEC layout (rough outer R 250 cm, inner R 100 cm); rethink S1 with minimum cuts and
+plenty of modules. Later: ignore the 270 cm iron limit for now and show the results.
+
+- `layout_study.py`:
+  - `--setup PVDIS` (target z 10, old EC front 332.182, R 100-250, old shower back 382.698);
+  - new layout P1: a pinwheel of uncut half-sectors (`build_pinwheel`), variants `P1n<k>` and `P1r`;
+  - `--rphys R` (off by default): hard limit on the physical radius;
+  - the report now gives the maximum physical radius.
+- `layout_figs.py PVDIS`: figures are setup-aware, and the SIDIS ones are unchanged.
+- Results (`layout_pvdis.md`):
+
+  | Layout | Cuts | Half-sectors | Empty |
+  |---|---|---|---|
+  | S1 | 8 | 48 | 20.3% |
+  | S2r | 26 | 56 | 7.8% (and 144 blocks inside R < 100) |
+  | P1 | 0 | 60 | 8.6% |
+
+  - S2x and S2chex exceed the 64-half-sector stock on PVDIS.
+- Found: the magnet endcap iron is at R = 270 cm (`magnet_moved` v4). All layouts cross it, P1 up to R 339.
+  - With `--rphys 268`, P1 needs 28 cuts and leaves 13.3% empty.
+  - Set aside at the user's request. The iron outputs were moved to the scratchpad, not kept.
+
 ## 2026-12-18 — Gate 1 decisions applied: leftover reuse, readout shift
 
 User decisions:

@@ -12,12 +12,13 @@ and `log.md` (history, newest first).
 | `PLAN.md` | plan, decisions, gates; update when a decision changes |
 | `log.md` | dated work log, newest entry first |
 | `module_spec.md` | sPHENIX block / light guide / sector facts with sources (Phase 1) |
-| `layout_study.md` | Phase 2 layout: slide-style S1 and the improved S2 (recommended), with pictures (Gate 1) |
-| `layout_cutting.md` | record of the earlier layouts L1–L4 (cut a lot; superseded by S1) |
-| `module/` | Phase 1 derived tables (`sphenix_sector_blocks.csv`), regenerable by `sphenix_emcal_geom.py` |
+| `layout_sidis.md` | SIDIS FA layout study: slide-style S1 and the improved S2, with pictures (Gate 1) |
+| `layout_pvdis.md` | PVDIS FA layout study (S1 with no cuts, P1/P2 pinwheels); data in `layout/pvdis/` |
+| `module/` | Phase 1 derived tables (`sphenix_sector_blocks.csv`, by `sphenix_emcal_geom.py`), the port check `validate_native_sector.*` and `figs/unit_half_sector.png` (by `layout_study.py validate`, `layout_figs.py`) |
 | `HELIA_ECal_options_latest.pdf` | layout idea (X. Zheng, 2026-12-16), input |
 | `*.py` | host-Python tools (XML conversion, layout study); scripts only, outputs go elsewhere |
-| `layout/` | Phase 2 layout tables, summaries and plots, regenerable by `layout_study.py` |
+| `layout/sidis/`, `layout/pvdis/` | layout tables (`<layout>_<orient>_<env>_pieces.csv`), summaries (`summary_*.md`) and `figs/`, one folder per setup, regenerable by `layout_study.py` / `layout_figs.py` |
+| `layout/slide_p9_pvdis.png` | slide p9 layout idea (input picture, both studies) |
 | `sphenix_ref/` | downloaded sPHENIX inputs (XML, C++ source, TDR) at pinned commits; gitignored, not redistributed |
 | `config.dat`, `solid_*.pl`, `*__parameters_*.txt`, `*__geometry_*.txt` ... | GEMC detector (Phase 3+), same style as `../ec_segmented_separated` |
 
@@ -48,14 +49,12 @@ Simulation runs go in `study/ec_fa_sphenix/` of the workspace, never here.
 ## Regenerate derived files (host python3 with numpy, matplotlib)
 
     python3 -I sphenix_emcal_geom.py sphenix_ref/cemc_geoparams-0-0-4294967295-1673617702.xml module/
-    python3 -I layout_study.py module/sphenix_sector_blocks.csv layout/ validate
-    python3 -I layout_study.py module/sphenix_sector_blocks.csv layout/ L1 L2 L3 L4            # ~10 min
-    python3 -I layout_study.py module/sphenix_sector_blocks.csv layout/ L1 L2 --envelope inside
-    python3 -I layout_study.py module/sphenix_sector_blocks.csv layout/ L1 --orient B
-    python3 -I layout_study.py module/sphenix_sector_blocks.csv layout/ L1 L2 L3 --gap 0.1
-    python3 -I layout_study.py module/sphenix_sector_blocks.csv layout/ S1 --tol 30             # slide-style layout (baseline)
-    python3 -I layout_study.py module/sphenix_sector_blocks.csv layout/ S1                      # strict envelope (tol 6)
-    python3 -I layout_study.py module/sphenix_sector_blocks.csv layout/ S1 --orient B
-    python3 -I layout_study.py module/sphenix_sector_blocks.csv layout/ S1 S2x S2chx S2chex S2chexf S2chexr --tol 30   # S2 steps; S2chexr = S2
-    python3 -I layout_figs.py                                                                   # layout/figs/ for layout_study.md
-    python3 -I layout_figs.py S1                                                                # S1 figures
+    python3 -I layout_study.py module/sphenix_sector_blocks.csv module/ validate                 # port check
+    python3 -I layout_study.py module/sphenix_sector_blocks.csv layout/sidis S1                  # strict envelope (tol 6)
+    python3 -I layout_study.py module/sphenix_sector_blocks.csv layout/sidis S1 --orient B
+    python3 -I layout_study.py module/sphenix_sector_blocks.csv layout/sidis S1 S2x S2chx S2chex S2chexf S2chexr --tol 30   # S2 steps; S2chexr = S2
+    python3 -I layout_figs.py                                                                    # SIDIS figures + module/figs
+    python3 -I layout_study.py module/sphenix_sector_blocks.csv layout/pvdis S1 --tol 30 --setup PVDIS   # PVDIS S1 = no cuts + corner columns
+    python3 -I layout_study.py module/sphenix_sector_blocks.csv layout/pvdis S2x S2chex S2chexr --tol 30 --setup PVDIS
+    python3 -I layout_study.py module/sphenix_sector_blocks.csv layout/pvdis P1 P2 --setup PVDIS     # also P1n4
+    python3 -I layout_figs.py PVDIS                                                             # PVDIS figures

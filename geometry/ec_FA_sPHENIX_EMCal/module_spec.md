@@ -79,8 +79,8 @@ Consecutive pieces overlap in z because the blocks are tilted (sawtooth). The co
 
 ## Checks done
 
-- **Port of the sector assembly.** On one native sector, the SAT separation between all 514 neighbouring block pairs is ≥ 0.038 cm (= 2 × `assembly_spacing` 0.019 cm), with no overlaps. Light-guide frusta are ≥ 0.034 cm from neighbours. See `layout/validate.md`.
-- **Ray trace from the sPHENIX IP.** Median 19.7 X0 (TDR: 20.1 X0 average); 1 % of rays below 11.9 X0, 0.16 % below 10 X0. See `layout/validate_native_sector.png`.
+- **Port of the sector assembly.** On one native sector, the SAT separation between all 514 neighbouring block pairs is ≥ 0.038 cm (= 2 × `assembly_spacing` 0.019 cm), with no overlaps. Light-guide frusta are ≥ 0.034 cm from neighbours. See `module/validate_native_sector.md`.
+- **Ray trace from the sPHENIX IP.** Median 19.7 X0 (TDR: 20.1 X0 average); 1 % of rays below 11.9 X0, 0.16 % below 10 X0. See `module/validate_native_sector.png`.
 - **Slide numbers.** Fibers per block (2668), piece lengths (table above) and sector width all match.
 
 ## TDR inconsistencies noted (see `sphenix_ref/tdr_emcal.md`)

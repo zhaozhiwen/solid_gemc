@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Phase 2 layout feasibility: sPHENIX EMCal cut pieces arranged as the SoLID SIDIS forward-angle EC.
+"""Phase 2 layout feasibility: sPHENIX EMCal half-sector runs arranged as the SoLID forward-angle EC (SIDIS, PVDIS).
 
 Usage:
-  python3 -I layout_study.py module/sphenix_sector_blocks.csv layout/ validate
-  python3 -I layout_study.py module/sphenix_sector_blocks.csv layout/ L1 L2 L3 L4 [--orient A|B] [--envelope cover|inside]
+  python3 -I layout_study.py module/sphenix_sector_blocks.csv module/ validate
+  python3 -I layout_study.py module/sphenix_sector_blocks.csv layout/sidis/ S1 S2chexr --tol 30 [--orient A|B]
+  python3 -I layout_study.py module/sphenix_sector_blocks.csv layout/pvdis/ S1 P1 P2 --setup PVDIS
 
 Unit placed = a rigid piece: 4 eta rows x 4 phi blocks of one sPHENIX half-sector, cut at the slide-p6 lines.
 Piece k (1..6) = eta rows 4k-3..4k counted from the sector centre (eta = 0). Light guides (LG) stay glued.
@@ -18,23 +19,23 @@ the z_s > 0 one; a 180 deg turn about the beam axis flips the sign of the 9 deg 
 variants, each quadrant gets the one whose eta tilt opens outward in X and whose azimuthal tilt has the sign of
 the track's Y angle.
 
-Layouts: horizontal bars of pieces (slide p9). Pieces start at the inner edge of the annulus and go outward.
-Every piece and bar is pushed toward its neighbour until a convex-solid clearance test (separating axes, block
+Layouts: rigid uncut runs of half-sectors at native block spacing, no re-aiming (see build_slide, build_pinwheel).
+Every run and bar is pushed toward its neighbour until a convex-solid clearance test (separating axes, block
 and LG frustum) reports clearance = GAP, so wedge-shaped blocks may nest.
-  L1  native tilt: no rotation (pieces of one half-sector in native order re-join as in sPHENIX).
-  L2  re-aimed, all A: each piece turned so its mean block axis is DELTA deg off the track to its centre
-      (DELTA avoids fiber channeling); the piece's long axis stays horizontal (no roll).
-  L3  as L2, bars alternate A / B (half the SiPMs face away from the target).
-  L4  as L2, checkerboard of A / B pieces (half the SiPMs face away from the target).
---envelope cover  : add pieces until the annulus R < RMAX is covered (overhang allowed).
---envelope inside : add a piece only if its projected centre lies inside RMAX.
+  S1, S2<flags>  slide p9 pattern: horizontal bars (S2 flags: build_slide). PVDIS S1 = flags nv (no cuts +
+                 corner columns turned 90 deg).
+  P1, P2         pinwheel of whole half-sectors (round hole / square hole), PVDIS.
+--tol T           : S layouts: a run may end at most T cm beyond the outer circle.
 --gap G           : clearance between pieces and between bars (cm, default 0.5; sPHENIX blocks: 0.038).
+--setup SIDIS|PVDIS : target, old FA EC front and annulus (SETUPS); write PVDIS outputs to layout/pvdis/.
+--rphys R         : hard limit on the physical radius of blocks / LG (default off; magnet endcap iron at 270 cm).
 
 Metrics: straight rays from the target centre (no field, no target length), block absorber only, homogenized X0.
 """
 import csv
 import math
 import os
+import re
 import sys
 
 import numpy as np
@@ -45,13 +46,18 @@ RMIN, RMAX = 95.0, 220.0
 ZEND_OLD = 489.698   # old shower back face
 X0 = 0.698           # homogenized W/epoxy + 18.6 % fiber (cm), module_spec.md
 GAP = 0.5            # clearance between pieces / bars (cm)
-DELTA = 3.0          # re-aimed layouts: angle between block axis and track (deg)
 TOL = 6.0            # S1: a run may end at most TOL cm beyond the outer circle (old EC overshoot ~ 6 cm)
 READOUT = 7.5 - 2.54  # orientation A: readout space (TDR 7.5 cm: LG + SiPM boards + cables) beyond the LG tips;
                       # the layout's LG tips sit at ZF + READOUT so the readout space starts at the old EC front (decision 10)
 FAN = 6.0            # S2 'f': mean block axis of a bar this many deg off the track in Y (> 5.6 deg wedge half-angle)
 NSTOCK = 32          # pieces of each (type, half-sector side) available: 32 phi sectors
 L = ZF - ZT
+SETUP = 'SIDIS'
+RPHYS = math.inf     # --rphys R: hard limit on the physical radius of any block or LG corner (off by default).
+                     # Magnet endcap cylinder inner R is 270 cm (magnet_moved v4, z 209-530 cm, both setups): use 268.
+# --setup: target centre, old FA EC front (front of its Pb shield), annulus, old shower back face
+SETUPS = {'SIDIS': (-350.0, 439.182, 95.0, 220.0, 489.698),
+          'PVDIS': (10.0, 332.182, 100.0, 250.0, 382.698)}   # PVDIS: user's rough envelope R 100..250 (old EC 100..265)
 
 
 # ----------------------------------------------------------------------------- geometry helpers
@@ -162,10 +168,17 @@ class Piece:
         F = lg_frustum(V, A, np.array([b['LG'] for b in bl]), np.array([b['LG_taper'] for b in bl]))
         c = np.concatenate([V.reshape(-1, 3), F.reshape(-1, 3)]).mean(0)
         self.V, self.F, self.A = V - c, F - c, A
+        self.c0 = c                                  # centroid removed (to re-place a sub-run in its parent's spot)
         self.Ad = A * np.sign(A[:, 2:3])            # block axis oriented downstream
         self.k, self.half, self.turn, self.orient = k, half, turn, orient
         self.etas, self.label = list(etas), label
         self.btype = np.array([eta_type(int(b['eta_row'])) for b in bl])   # piece type of each block
+
+
+def rphys(p):
+    """largest physical radius of the corners of a Placed (blocks and LG)"""
+    q = p.pts()
+    return np.hypot(q[:, 0], q[:, 1]).max()
 
 
 class Placed:
@@ -234,128 +247,23 @@ def variants(rows, orient):
     return out
 
 
-def aim_rotation(pc, xs, X, Y, Z):
-    """Frame-based rotation: mean block axis -> track to (X, Y, Z) opened by DELTA toward xs; the piece's
-    long axis (X) stays as close to X as possible (no roll)."""
-    t = unit(np.array([X, Y, Z - ZT]))
-    e = unit(np.cross([0, 1, 0], t))
-    d = unit(t + xs * math.tan(math.radians(DELTA)) * e)
-    a0 = unit(pc.Ad.mean(0))
-    u0 = unit(np.array([1.0, 0, 0]) - a0[0] * a0)
-    w0 = np.cross(a0, u0)
-    u1 = unit(np.array([1.0, 0, 0]) - d[0] * d)
-    w1 = np.cross(d, u1)
-    return np.stack([u1, w1, d], 1) @ np.stack([u0, w0, a0], 1).T
-
-
-def x_segment(y0, y1):
-    """|X| interval a bar spanning projected |Y| y0..y1 must cover; None if outside the annulus."""
-    if y0 >= RMAX:
-        return None
-    return (0.0 if y1 >= RMIN else math.sqrt(RMIN ** 2 - y1 ** 2)), math.sqrt(RMAX ** 2 - y0 ** 2)
-
-
 # ----------------------------------------------------------------------------- layouts
 
-def build(rows, layout, orient, envelope):
-    if layout == 'S1':
-        return build_slide(rows, orient)
+def build(rows, layout, orient):
+    if layout.startswith('S1'):                  # S1, or S1 + flags (v: corner columns, n: no cuts)
+        flags = layout[2:]
+        if layout == 'S1' and SETUP == 'PVDIS':
+            flags = 'nv'                         # PVDIS S1: whole runs only + whole half-sector corner columns
+        return build_slide(rows, orient, flags)
     if layout.startswith('S2'):
         return build_slide(rows, orient, layout[2:])
-    other = 'B' if orient == 'A' else 'A'
-    var = {o: variants(rows, o) for o in ('A', 'B')}
-    pcs = {(k, h, t, o): Piece(rows, k, h, t, o) for k in range(1, 7) for h in (1, -1) for t in (False, True)
-           for o in ('A', 'B')}
-    used = {}
-    aimed = layout != 'L1'
-
-    def orient_of(irow, ipiece):
-        if layout == 'L3':
-            return orient if irow % 2 == 0 else other
-        if layout == 'L4':
-            return orient if (irow + ipiece) % 2 == 0 else other
-        return orient
-
-    def ptype(i, half):
-        if layout == 'L1':
-            return min(i + 1, 6)            # native order, then repeat the last type
-        return max(range(1, 7), key=lambda k: (NSTOCK - used.get((k, half), 0), -k))
-
-    def make(k, half, turn, o, xs, X, Y):
-        pc = pcs[(k, half, turn, o)]
-        R = aim_rotation(pc, xs, X, Y, ZF + 8) if aimed else np.eye(3)
-        p = Placed(pc, R, (X, Y, 0))
-        return p.moved((0, 0, ZF - p.pts()[:, 2].min()))
-
-    def outer_x(p, xs):
-        return p.proj(0).max() if xs > 0 else -p.proj(0).min()
-
-    def inner_x(p, xs):
-        return p.proj(0).min() if xs > 0 else -p.proj(0).max()
-
-    placed = []
-    wy = 21.0                                # nominal bar height for the coverage bookkeeping
-    for ys in (1, -1):
-        prev_row = []
-        yedge = 0.0                          # projected |Y| of the previous row's outer edge
-        irow = 0
-        while True:
-            y0 = yedge
-            seg = x_segment(y0, y0 + wy)
-            if seg is None or (envelope == 'inside' and y0 + wy / 2 > RMAX):
-                break
-            yc = ys * (y0 + wy / 2)
-            row = []
-            for xs in (1, -1):
-                xe = seg[0]
-                i = 0
-                last = None
-                while xe < seg[1]:
-                    o = orient_of(irow, i)
-                    half, turn = var[o][(xs, ys)]
-                    k = ptype(i, half)
-                    w = np.ptp(pcs[(k, half, turn, o)].V[:, :, 0])
-                    if envelope == 'inside' and i > 0 and math.hypot(xe + w / 2, y0 + wy / 2) > RMAX:
-                        break
-                    p = make(k, half, turn, o, xs, xs * (xe + w / 2 + 2), yc)
-                    if last is not None:
-                        # start clear on the outer side, push inward against the previous piece
-                        p = p.moved((xs * (xe - inner_x(p, xs) + 2.0) * (p.pts()[:, 2].mean() - ZT) / L, 0, 0))
-                        p = push(p, (xs, 0, 0), [last])
-                    elif seg[0] == 0.0:
-                        # first piece next to the X = 0 plane: physical clearance GAP/2 from it
-                        p = p.moved((xs * (GAP / 2 - (p.pts()[:, 0].min() if xs > 0 else -p.pts()[:, 0].max())), 0, 0))
-                    else:
-                        # first piece at the hole edge: projected inner edge at seg[0]
-                        for _ in range(3):
-                            p = p.moved((xs * (seg[0] - inner_x(p, xs)) * (p.pts()[:, 2].mean() - ZT) / L, 0, 0))
-                    row.append(p)
-                    last = p
-                    used[(k, half)] = used.get((k, half), 0) + 1
-                    xe = outer_x(p, xs)
-                    i += 1
-            if prev_row:
-                # start the row clear of the previous one, then push it (as one body) toward it
-                shift = max((ys * q.pts()[:, 1]).max() for q in prev_row) + 1.0 - min((ys * q.pts()[:, 1]).min() for q in row)
-                row = [q.moved((0, ys * shift, 0)) for q in row]
-
-                def clear(s):
-                    return min(clearance(q.moved((0, -ys * s, 0)), prev_row) for q in row) >= GAP
-                lo, hi = 0.0, 30.0
-                for _ in range(14):
-                    mid = 0.5 * (lo + hi)
-                    lo, hi = (mid, hi) if clear(mid) else (lo, mid)
-                row = [q.moved((0, -ys * lo, 0)) for q in row]
-            else:
-                shift = GAP / 2 - min((ys * q.pts()[:, 1]).min() for q in row)
-                row = [q.moved((0, ys * shift, 0)) for q in row]
-            placed += row
-            prev_row = row
-            yedge = max((ys * q.proj(1)).max() for q in row)
-            irow += 1
-    zmin = min(p.pts()[:, 2].min() for p in placed)
-    placed = [p.moved((0, 0, ZF - zmin)) for p in placed]
-    return placed, used
+    if layout.startswith('P1'):                  # P1[n<k>][r]: k bars below Y = 0 per arm; r = reuse cut-off runs
+        m = re.fullmatch(r'P1(?:n(\d+))?(r?)', layout)
+        return build_pinwheel(rows, orient, int(m.group(1) or 5), m.group(2) == 'r')
+    if layout.startswith('P2'):                  # P2[n<k>]: pinwheel with a square hole
+        m = re.fullmatch(r'P2(?:n(\d+))?', layout)
+        return build_pinwheel(rows, orient, int(m.group(1) or 5), square=True)
+    raise SystemExit(f'unknown layout {layout}')
 
 
 def build_slide(rows, orient, flags='', seed=None):
@@ -451,6 +359,9 @@ def build_slide(rows, orient, flags='', seed=None):
                     q = place_run(a, c)
                     cuts = 1 if c < b else 0
                     cand.append((abs(outer_x(q, xs) - target) + 20 * cuts, 'pool', a, c, q, b))
+        cand = [c_ for c_ in cand if rphys(c_[4]) <= RPHYS]
+        if not cand:
+            return
         best_c = min(cand, key=lambda c_: c_[0])
         q = best_c[4]
         row.append(q)
@@ -484,7 +395,7 @@ def build_slide(rows, orient, flags='', seed=None):
                     for _ in range(3):
                         p = p.moved((xs * (xin - inner_x(p, xs)) * (p.pts()[:, 2].mean() - ZT) / L, 0, 0))
                     best = p
-                    if outer_x(p, xs) <= ylim:
+                    if 'n' in flags or (outer_x(p, xs) <= ylim and rphys(p) <= RPHYS):
                         break
                 row.append(best)
                 m = len(best.pc.etas) // 4
@@ -498,7 +409,7 @@ def build_slide(rows, orient, flags='', seed=None):
             for m in range(6, 0, -1):
                 p = at_front(Placed(unit(m, 0, turn, True), np.eye(3), (0, yc, 0)))
                 best = p
-                if max(outer_x(p, 1), outer_x(p, -1)) <= ylim:
+                if 'n' in flags or (max(outer_x(p, 1), outer_x(p, -1)) <= ylim and rphys(p) <= RPHYS):
                     break
             row.append(best)
             m = len(best.pc.etas) // 8
@@ -557,6 +468,7 @@ def build_slide(rows, orient, flags='', seed=None):
             placed += row
             prev_row = row
             yedge = max((ys * q.proj(1)).max() for q in row)
+    vnotes = corner_columns(placed, st, var, unit, at_front, chord, nocut='n' in flags) if 'v' in flags else []
     zmin = min(p.pts()[:, 2].min() for p in placed)
     zfront = ZF + (READOUT if orient == 'A' else 0.0)
     placed = [p.moved((0, 0, zfront - zmin)) for p in placed]
@@ -573,8 +485,322 @@ def build_slide(rows, orient, flags='', seed=None):
         + (f"; bar-cut leftovers seeded {len(seed)}, produced in this pass {len(st['rowcut'])}" if seed else ''),
         f"- front of the layout (LG tips / block faces) at z = {zfront:.2f} cm"
         + (f" (readout space {READOUT:.2f} cm in front starts at the old EC front {ZF})" if orient == 'A' else ''),
-    ]
+    ] + vnotes
     used['_rowcut_leftovers'] = st['rowcut']
+    return placed, used
+
+
+def rot_z90(k):
+    c, s = round(math.cos(k * math.pi / 2)), round(math.sin(k * math.pi / 2))
+    return np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]], float)
+
+
+def corner_columns(placed, st, var, unit, at_front, chord, nocut=False):
+    """S1 flag v: fill the four corners left by the full-sector bars (|Y| > hole rows, |X| > sector end) with
+    columns: runs a..b turned by 90 deg about the beam (bars along Y), piece a toward the hole rows, stacked
+    outward in X from the sector ends. Each column takes the run whose far end best matches the outer circle:
+    a whole cut-off leftover (no cut; S1's own bar-cut leftovers first), part of one (1 cut), or a fresh spare
+    half-sector cut to 1..k (1 cut; its k+1..6 goes to the pool). Score as S2 extensions:
+    |reach - target| + 20 per cut (+5 for a fresh half-sector). Modifies `placed` and `st` in place.
+    nocut (flag n): only whole spare half-sectors 1..6 (no cut, no leftovers); columns may pass the outer circle."""
+    pool = [list(r) for r in st['rowcut']]          # [half, a, b] leftover runs
+    cols = []
+    # nocut: each corner gets an equal share of the spare half-sectors of its side (its innermost columns)
+    corners = [(sx, sy) for sx in (1, -1) for sy in (1, -1)]
+    pref = {c: var[(1, -c[0] if c[1] > 0 else c[0])][0] for c in corners}
+    cap = {c: (NSTOCK - st['nhalf'][pref[c]]) // sum(pref[d] == pref[c] for d in corners) for c in corners}
+    for sx in (1, -1):
+        for sy in (1, -1):
+            k = 1 if sy > 0 else 3                  # turns +X into +Y (k = 1) or -Y (k = 3)
+            Rk = rot_z90(k)
+            # before the turn Y maps to -X (k = 1) or +X (k = 3): azimuthal tilt toward sx needs ys as below
+            ys_pref = -sx if k == 1 else sx
+            half_pref = var[(1, ys_pref)][0]
+            full = [q for q in placed if '|' in q.pc.label and sy * q.t[1] > 0]
+            xa = max((sx * q.proj(0)).max() for q in full) + 1.0
+            ncol = 0
+            while not (nocut and ncol >= cap[(sx, sy)]):
+                near = [q for q in placed if (sx * q.proj(0)).max() > xa - 40 and (sy * q.proj(1)).max() > 40]
+                cand = []
+
+                def put(half, a, b):
+                    turn = var[(1, ys_pref)][1] if half == half_pref else var[(1, -ys_pref)][1]
+                    pc = unit(b, half, turn, False, a)
+                    q = at_front(Placed(pc, Rk, (0, 0, 0)))
+                    # projected: inner X edge 2 cm beyond xa, bottom well above the hole rows; down to contact,
+                    # then sideways to contact, then down again
+                    for _ in range(3):
+                        f = (q.pts()[:, 2].mean() - ZT) / L
+                        q = q.moved((sx * (xa + 2.0 - (sx * q.proj(0)).min()) * f,
+                                     sy * (200.0 - (sy * q.proj(1)).min()) * f, 0))
+                    for _ in range(40):                 # clear of the sector ends before going down
+                        if clearance(q, near) >= GAP:
+                            break
+                        q = q.moved((sx * 0.5, 0, 0))
+                    q = push(q, (0, sy, 0), near, max_travel=150.0)
+                    q = push(q, (sx, 0, 0), near, max_travel=10.0)
+                    q = push(q, (0, sy, 0), near, max_travel=20.0)
+                    return q
+                xc = xa + 10.0
+                target = chord(xc)
+                for half in ((half_pref,) if nocut else (half_pref, -half_pref)):
+                    for kk in ((6,) if nocut else range(1, 7)):
+                        if st['nhalf'][half] >= NSTOCK:
+                            break
+                        q = put(half, 1, kk)
+                        cut = 1 if kk < 6 else 0
+                        cand.append((abs((sy * q.proj(1)).max() - target) + 20 * cut + 5 + (0 if half == half_pref else 3),
+                                     'fresh', half, 1, kk, q, None))
+                for ip, (half, a, b) in enumerate([] if nocut else pool):
+                    for c in range(a, b + 1):
+                        q = put(half, a, c)
+                        cut = 1 if c < b else 0
+                        cand.append((abs((sy * q.proj(1)).max() - target) + 20 * cut, 'pool', half, a, c, q, ip))
+                cand = [c_ for c_ in cand if rphys(c_[5]) <= RPHYS and clearance(c_[5], near) >= GAP - 1e-3]
+                if not cand:
+                    break
+                best = min(cand, key=lambda c_: c_[0])
+                _, kind, half, a, c, q, ip = best
+                bottom = (sy * q.proj(1)).min()
+                if target - bottom < 12.0:          # nothing useful left to cover in this corner
+                    break
+                placed.append(q)
+                if kind == 'fresh':
+                    st['nhalf'][half] += 1
+                    if c < 6:
+                        st['cuts'] += 1
+                        pool.append([half, c + 1, 6])
+                        st['unused'] += 16 * (6 - c)
+                else:
+                    a0, b0 = pool[ip][1], pool[ip][2]
+                    pool.pop(ip)
+                    st['unused'] -= 16 * (c - a0 + 1)
+                    if c < b0:
+                        st['cuts'] += 1
+                        pool.append([half, c + 1, b0])
+                st['nrun'] += 1
+                cols.append(f"{q.pc.label}{'*' if kind == 'fresh' else ''}@X={q.t[0]:.0f}")
+                xa = (sx * q.proj(0)).max() + 1.0
+                ncol += 1
+    return [f"- corner columns (runs turned 90 deg; * = from a fresh spare half-sector, else a leftover): "
+            f"{len(cols)}: {', '.join(cols)}",
+            f"- leftover runs still unused after the corners: {sorted(tuple(r) for r in pool)}"]
+
+
+def build_pinwheel(rows, orient, nneg=5, reuse=False, square=False, min_inside=30.0):
+    """P1: pinwheel of uncut half-sectors, no cuts (PVDIS: annulus width 150 cm ~ one uncut 1..6 run).
+    One arm (the right one, X > 0) is a stack of horizontal bars, each one uncut half-sector run 1..6 with piece 1
+    inward; the other three arms are this arm turned by 90, 180, 270 deg about the beam.
+      - `nneg` bars below Y = 0 start on the hole circle (at the bar's inner |Y| edge): they fill the hole corner
+        that the next arm leaves open;
+      - bars above Y = 0 start at the seam with the next arm (its outer edge, which is this arm's lowest bar edge
+        turned by 90 deg) or on the hole circle, whichever is further out; then moved out until the 3D
+        clearance to the next arm is >= GAP;
+      - bars are added above Y = 0 while at least `min_inside` cm of the run (projected) lies inside RMAX;
+      - square (P2): every bar starts on one line X = s (s = the seam), so the hole is a square of half-side s
+        (s >= RMIN); all bars are then moved out together until the 3D clearance to the other arms is >= GAP;
+      - iron: a bar reaching past RPHYS (physical radius) is cut to its longest run 1..m inside RPHYS (one cut each);
+      - reuse (P1r): the cut-off runs m+1..6 are put, whole (no new cut), after the outer end of bars that stop short
+        of the outer limit, where they fit (RPHYS, clearance GAP to everything).
+    Stock: a bar's half-sector side follows the quadrant rule (eta tilt opening outward, azimuthal tilt with the
+    track's Y sign). If one side needs more than 32 half-sectors over the four arms, the bars nearest Y = 0 above
+    it take the other side (azimuthal tilt against the track; the cost shows in the incidence).
+    Orientation A: the layout is shifted so the LG tips are at ZF + READOUT (readout space starts at ZF)."""
+    var = variants(rows, orient)
+    runs = {}
+
+    def run(half, turn):
+        if (half, turn) not in runs:
+            runs[(half, turn)] = Piece(rows, 1, half, turn, orient, etas=run_etas(6, half), label='123456')
+        return runs[(half, turn)]
+
+    def at_front(p):
+        return p.moved((0, 0, ZF - p.pts()[:, 2].min()))
+
+    def inner_x(p):
+        return p.proj(0).min()
+
+    def start_at(p, x):
+        for _ in range(3):
+            p = p.moved(((x - inner_x(p)) * (p.pts()[:, 2].mean() - ZT) / L, 0, 0))
+        return p
+
+    def xin(y):
+        return math.sqrt(max(RMIN ** 2 - y ** 2, 0.0))
+
+    def rz(k):
+        c, s = round(math.cos(k * math.pi / 2)), round(math.sin(k * math.pi / 2))
+        return np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]], float)
+
+    def turned(p, k):
+        R = rz(k)
+        return Placed(p.pc, R @ p.R, R @ p.t)
+
+    def stack_rows(ys, n_or_rule, x_start, side_of):
+        """bars on side ys of Y = 0, outward; x_start(y0) gives the projected start for the nominal band y0..y1"""
+        out = []
+        prev = []
+        yedge = 0.0
+        i = 0
+        wy = 21.0
+        while True:
+            y0 = yedge
+            xs0 = x_start(y0)
+            if isinstance(n_or_rule, int):
+                if i >= n_or_rule:
+                    break
+            elif math.sqrt(max(RMAX ** 2 - (y0 + wy / 2) ** 2, 0.0)) - xs0 < min_inside:
+                break
+            half, turn = var[(1, side_of(i))]
+            p = start_at(at_front(Placed(run(half, turn), np.eye(3), (0, ys * (y0 + wy / 2), 0))), xs0)
+            row = [p]
+            if prev:
+                row = push_row_(row, prev, ys)
+            else:
+                shift = GAP / 2 - (ys * p.pts()[:, 1]).min()
+                row = [p.moved((0, ys * shift, 0))]
+            out += row
+            prev = row
+            yedge = max((ys * q.proj(1)).max() for q in row)
+            i += 1
+        return out
+
+    def push_row_(row, prev_row, ys):
+        shift = max((ys * q.pts()[:, 1]).max() for q in prev_row) + 1.0 - min((ys * q.pts()[:, 1]).min() for q in row)
+        row = [q.moved((0, ys * shift, 0)) for q in row]
+
+        def clear(s_):
+            return min(clearance(q.moved((0, -ys * s_, 0)), prev_row) for q in row) >= GAP
+        lo, hi = 0.0, 30.0
+        for _ in range(14):
+            mid = 0.5 * (lo + hi)
+            lo, hi = (mid, hi) if clear(mid) else (lo, mid)
+        return [q.moved((0, -ys * lo, 0)) for q in row]
+
+    # bars below Y = 0: on the hole circle
+    neg = stack_rows(-1, nneg, (lambda y0: RMIN) if square else (lambda y0: xin(y0)), lambda i: -1)
+    seam = max(-q.proj(1).min() for q in neg)          # the next arm's outer edge, projected
+    if square:
+        seam = max(seam, RMIN)
+        neg = [start_at(q, seam) for q in neg]
+    nxt = [turned(q, 1) for q in neg]                   # the next arm's bars near the seam
+    # count the bars above Y = 0 first (side rule decided after the count)
+    probe = stack_rows(+1, None, lambda y0: max(seam, xin(y0)), lambda i: +1)
+    npos = len(probe)
+    nflip = max(0, npos - NSTOCK // 4)
+    if nneg + nflip > NSTOCK // 4:
+        raise SystemExit(f'P1: {npos} + {nneg} bars per arm do not fit the stock of {NSTOCK} per side')
+    pos = stack_rows(+1, None, lambda y0: max(seam, xin(y0)), lambda i: -1 if i < nflip else +1) if nflip else probe
+    # 3D clearance at the seam: move each bar above Y = 0 outward until clear of the next arm, or inward (toward
+    # the next arm, not past the hole circle) until the clearance is GAP
+    moved = []
+    if square:
+        # all bars of the arm move out together (the other arms are its turned copies) until clear
+        d = 0.0
+        arm0 = neg + pos
+        while d < 20:
+            arm_d = [start_at(q, seam + d) for q in arm0]
+            others = [turned(q, k) for k in (1, 2, 3) for q in arm_d]
+            if min(clearance(q, others) for q in arm_d) >= GAP:
+                break
+            d += 0.25
+        neg, pos = arm_d[:len(neg)], arm_d[len(neg):]
+        moved = [d]
+    for j, q in enumerate([] if square else pos):
+        x0 = inner_x(q)
+        while clearance(q, nxt) < GAP and inner_x(q) - x0 < 20:
+            q = q.moved((0.25, 0, 0))
+        room = inner_x(q) - xin(q.proj(1).min())
+        if room > 0:
+            q = push(q, (1, 0, 0), nxt, max_travel=room * (q.pts()[:, 2].mean() - ZT) / L)
+        pos[j] = q
+        moved.append(inner_x(q) - x0)
+    arm = neg + pos
+    # iron: trim each bar to the longest run 1..m inside RPHYS; keep the cut-off run m+1..6
+    pool, trims, dropped = [], [], 0
+    for j, q in enumerate(arm):
+        if rphys(q) <= RPHYS:
+            continue
+        half, turn = q.pc.half, q.pc.turn
+        best = None
+        for m in range(5, 0, -1):
+            pm = Piece(rows, 1, half, turn, orient, etas=run_etas(m, half), label=''.join(map(str, range(1, m + 1))))
+            qm = Placed(pm, q.R, q.t + q.R @ (pm.c0 - q.pc.c0))
+            if rphys(qm) <= RPHYS:
+                best = qm
+                break
+        arm[j] = best
+        if best is None:
+            dropped += 1
+        else:
+            pool.append([half, m + 1])
+            trims.append(f"{q.t[1]:.0f}:1..{m}")
+    arm = [q for q in arm if q is not None]
+    ncut = len(trims)
+    reused = []
+    if reuse:
+        def outer_x(p):
+            return p.proj(0).max()
+        # bars ordered by how far their end falls short of the outer limit
+        order = sorted(arm, key=lambda b: outer_x(b) - math.sqrt(max(RMAX ** 2 - np.abs(b.proj(1)).max() ** 2, 0.0)))
+        for b in order:
+            if not pool:
+                break
+            ymax = np.abs(b.proj(1)).max()
+            room = math.sqrt(max(RMAX ** 2 - ymax ** 2, 0.0)) - outer_x(b)
+            if room < 8:
+                continue
+            others = [o for o in arm if o is not b]
+            best = None
+            for ip, (half, a) in enumerate(pool):
+                turn = [t for (xs_, ys_), (h_, t) in var.items() if xs_ == 1 and h_ == half][0]
+                pe = Piece(rows, 1, half, turn, orient, etas=run_etas(6, half, a),
+                           label=''.join(map(str, range(a, 7))))
+                q = at_front(Placed(pe, np.eye(3), (0, b.t[1], 0)))
+                q = q.moved((0, b.pts()[:, 1].mean() - q.pts()[:, 1].mean(), 0))
+                q = q.moved(((outer_x(b) + 2.0 - inner_x(q)) * (q.pts()[:, 2].mean() - ZT) / L, 0, 0))
+                q = push(q, (1, 0, 0), [b])
+                if rphys(q) > RPHYS:
+                    continue
+                allo = others + [turned(o, k) for k in (1, 2, 3) for o in arm]
+                if clearance(q, allo) < GAP:
+                    continue
+                gain = outer_x(q) - outer_x(b)
+                if best is None or gain > best[0]:
+                    best = (gain, ip, q)
+            if best is not None and best[0] > 8:
+                arm.append(best[2])
+                reused.append(f"{best[2].pc.label}@{b.t[1]:.0f}")
+                pool.pop(best[1])
+    placed = [turned(q, k) for k in range(4) for q in arm]
+    zmin = min(p.pts()[:, 2].min() for p in placed)
+    zfront = ZF + (READOUT if orient == 'A' else 0.0)
+    placed = [p.moved((0, 0, zfront - zmin)) for p in placed]
+    nh = {1: 0, -1: 0}
+    for q in arm:
+        if q.pc.etas[0] in (101, 99):              # runs starting at piece 1 = one half-sector each
+            nh[q.pc.half] += 4
+    # every bar of one arm against all other bars (the other arms are its turned copies)
+    seam_cl = min(clearance(q, [o for o in placed if o is not placed[j]]) for j, q in enumerate(placed[:len(arm)]))
+    if seam_cl < GAP - 1e-3:
+        raise SystemExit(f'P1 with nneg = {nneg}: bars closer than GAP ({seam_cl:.3f} cm)')
+    used = {('half-sectors', 'z>0 side'): nh[1], ('half-sectors', 'z<0 side'): nh[-1]}
+    used['_notes'] = [
+        f"- pinwheel of uncut 1..6 runs: {len(arm)} bars per arm ({nneg} below Y = 0 {'on the square hole edge' if square else 'on the hole circle'}, {npos} above), "
+        f"4 arms; half-sectors used {nh[1] + nh[-1]} of 64 (per side {nh[1]} / {nh[-1]} of 32); cuts {4 * ncut}",
+        f"- iron (physical R <= {RPHYS:g} cm): bars cut per arm (Y:kept run) {', '.join(trims) or 'none'}; "
+        f"bars dropped per arm {dropped}; cut-off runs reused per arm (run@bar Y) {', '.join(reused) or 'none'}; "
+        f"cut-off runs left over per arm {['%d..6' % a for _, a in pool]}",
+        f"- bars above Y = 0 given the other side for the stock (azimuthal tilt against the track): {nflip} per arm",
+        (f"- square hole: all bars start at projected |X| or |Y| = {seam + moved[0]:.1f} cm "
+         f"(hole corners at R {math.sqrt(2) * (seam + moved[0]):.0f} cm)" if square else '')
+        + ('; ' if square else '- ') + f"seam (projected) at X = {seam:.1f} cm; bars moved out for 3D clearance (cm): "
+        f"{', '.join(f'{d:+.2f}' for d in moved)}; min clearance of any bar to any other {seam_cl:.3f} cm (GAP {GAP})",
+        "- bar starts (projected X) and centres (Y), right arm: "
+        + ', '.join(f"{inner_x(q):.0f}@{q.t[1]:.0f}" for q in sorted(arm, key=lambda q: q.t[1])),
+        f"- front of the layout (LG tips / block faces) at z = {zfront:.2f} cm"
+        + (f" (readout space {READOUT:.2f} cm in front starts at the old EC front {ZF})" if orient == 'A' else ''),
+    ]
     return placed, used
 
 
@@ -739,6 +965,9 @@ def report(name, orient, envelope, placed, used, X, Y, path, rtype, inc, outdir)
         f"- z used: {allp[:, 2].min():.1f} .. {allp[:, 2].max():.1f} cm (old EC {ZF:.1f} .. {ZEND_OLD:.1f})",
         f"- block corners projected to z = ZF: R {rv.min():.1f} .. {rv.max():.1f} cm (annulus {RMIN:.0f} .. {RMAX:.0f}); "
         f"blocks with projected centre R < {RMIN:.0f}: {(rc < RMIN).sum()}, R > {RMAX:.0f}: {(rc > RMAX).sum()}",
+        f"- physical radius of block / LG corners: max {np.hypot(allp[:, 0], allp[:, 1]).max():.1f} cm (limit RPHYS {RPHYS:g}, "
+        f"magnet endcap at 270); blocks with a corner beyond RPHYS: "
+        f"{(np.hypot(*np.concatenate([p.V for p in placed])[..., :2].transpose(2, 0, 1)).max(1) > RPHYS).sum()}",
         f"- {inann.sum()} uniformly random rays from the target over the annulus: absorber median {np.median(a):.1f} X0; "
         f"no absorber {(a == 0).mean():.3f}; < 5 X0 {(a < 5).mean():.3f}; < 10 X0 {(a < 10).mean():.3f}; "
         f"< 15 X0 {(a < 15).mean():.3f}",
@@ -831,8 +1060,9 @@ def main(argv):
     csvpath, outdir = argv[0], argv[1]
     rest = argv[2:]
     global GAP
-    global TOL, FAN
-    opts = {'--orient': 'A', '--envelope': 'cover', '--gap': str(GAP), '--tol': str(TOL), '--fan': str(FAN)}
+    global TOL, FAN, SETUP, ZT, ZF, RMIN, RMAX, ZEND_OLD, L, RPHYS
+    opts = {'--orient': 'A', '--gap': str(GAP), '--tol': str(TOL), '--fan': str(FAN),
+            '--setup': SETUP, '--rphys': str(RPHYS)}
     for o in list(opts):
         if o in rest:
             i = rest.index(o)
@@ -841,27 +1071,32 @@ def main(argv):
     GAP = float(opts['--gap'])
     TOL = float(opts['--tol'])
     FAN = float(opts['--fan'])
+    SETUP = opts['--setup'].upper()
+    RPHYS = float(opts['--rphys'])
+    ZT, ZF, RMIN, RMAX, ZEND_OLD = SETUPS[SETUP]
+    L = ZF - ZT
     rows = load_blocks(csvpath)
     os.makedirs(outdir, exist_ok=True)
     if rest == ['validate']:
         out = validate(rows, outdir)
-        fn = os.path.join(outdir, 'validate.md')
+        fn = os.path.join(outdir, 'validate_native_sector.md')
         open(fn, 'w').write('\n'.join(out) + '\n')
         print('\n'.join(out))
         return
     out = []
-    for lay in rest or ['L1', 'L2']:
-        env = f'tol{TOL:g}' if lay.startswith('S') else opts['--envelope']
-        placed, used = build(rows, lay, opts['--orient'], opts['--envelope'])
+    for lay in rest or ['S1']:
+        env = f'tol{TOL:g}' if lay.startswith('S') else 'pw'
+        placed, used = build(rows, lay, opts['--orient'])
         X, Y, path, rtype = trace_annulus(placed)
         new = report(lay, opts['--orient'], env, placed, used, X, Y, path, rtype, incidence(placed), outdir)
         print('\n'.join(new), flush=True)
         out += new
-    envs = f"tol{TOL:g}" if all(r.startswith('S') for r in rest) else opts['--envelope']
+    envs = f"tol{TOL:g}" if all(r.startswith('S') for r in rest) else 'pw' if all(r.startswith('P') for r in rest) \
+        else 'mixed'
     fn = os.path.join(outdir, f"summary_{opts['--orient']}_{envs}_gap{GAP:g}_{'_'.join(rest)}.md")
     hdr = [f"# Layout study (generated by layout_study.py {' '.join(argv[2:])})", "",
-           f"SIDIS FA: target z = {ZT}, front z = {ZF}, annulus R {RMIN:.0f}-{RMAX:.0f} cm, X0 = {X0} cm, "
-           f"gap {GAP} cm, aim offset {DELTA} deg.", ""]
+           f"{SETUP} FA: target z = {ZT}, front z = {ZF}, annulus R {RMIN:.0f}-{RMAX:.0f} cm, X0 = {X0} cm, "
+           f"gap {GAP} cm.", ""]
     open(fn, 'w').write('\n'.join(hdr + out) + '\n')
 
 
