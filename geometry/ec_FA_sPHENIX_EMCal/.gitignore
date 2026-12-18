@@ -1,0 +1,8 @@
+# sPHENIX inputs: fetched, not redistributed (see readme.md)
+sphenix_ref/
+__pycache__/
+# quick-look plots written by layout_study.py (regenerable, not shown in the docs)
+layout/*_front.png
+layout/*_views.png
+# input slides (not for redistribution)
+HELIA_ECal_options_latest.pdf
