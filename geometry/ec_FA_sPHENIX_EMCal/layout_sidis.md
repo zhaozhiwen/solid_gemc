@@ -1,17 +1,19 @@
 # Phase 2: does the layout idea work? (Gate 1)
 
+> **Outdated (2026-12-18).** This SIDIS study predates the PVDIS work: it cuts sectors, ignores the sPHENIX sector box, and uses none of the PVDIS no-cut ideas. Kept for reference; to be redone later.
+
 SIDIS forward-angle EC built from sPHENIX EMCal blocks.
 - **Target:** centre at z = −350 cm.
 - **Front:** the 7.5 cm readout space (SiPM boards, cables) starts at the old EC front, z = 439.2 cm. The light-guide tips are at 444.1 cm (decision 10).
 - **Coverage:** annulus R 95–220 cm, needed only roughly.
 
-Block facts: `module_spec.md`. Numbers: `layout/sidis/summary_*_S1.md` (made by `layout_study.py`). Figures: `layout/sidis/figs/` (made by `layout_figs.py`).
+Terms: a **sector** = 96 blocks (24 η × 4 φ), one mechanical sPHENIX unit (TDR wording); a **sector pair** = two sectors joined at η = 0. Block facts: `module_spec.md`. Numbers: `layout/sidis/summary_*_S1.md` (made by `layout_study.py`). Figures: `layout/sidis/figs/` (made by `layout_figs.py`).
 
-> **Short answer.** Layout **S1** follows the slide (p9) and cuts very little: 8 cuts. It leaves 14 % of the annulus without absorber. Layout **S2** keeps the same principle and brings that down to 5.3 %, with 16 cuts and 44 of the 64 half-sectors.
+> **Short answer.** Layout **S1** follows the slide (p9) and cuts very little: 8 cuts. It leaves 14 % of the annulus without absorber. Layout **S2** keeps the same principle and brings that down to 5.3 %, with 16 cuts and 44 of the 64 sectors.
 >
 > **S1** (section 2):
-> - rows across the beam hole: uncut half-sectors "123456";
-> - rows above and below: uncut full sectors "654321|123456";
+> - rows across the beam hole: uncut sectors "123456";
+> - rows above and below: uncut sector pairs "654321|123456";
 > - the outermost rows cut, as on the slide.
 >
 > **S2** (section 3) adds three changes:
@@ -23,7 +25,7 @@ Block facts: `module_spec.md`. Numbers: `layout/sidis/summary_*_S1.md` (made by 
 > - tracks meet the fibers at up to 36°;
 > - depth drops to about 15 X0, instead of about 20 X0 on the central pieces.
 >
-> **SiPM orientation:** the SiPM end faces the target (native sPHENIX). Turned around (slide p7), full sectors tilt the wrong way for SoLID tracks: up to 56°.
+> **SiPM orientation:** the SiPM end faces the target (native sPHENIX). Turned around (slide p7), sector pairs tilt the wrong way for SoLID tracks: up to 56°.
 >
 > **Already settled** (`PLAN.md`):
 > - the EMCal sits 5 cm downstream so its readout space clears the FA MRPC (section 4);
@@ -34,21 +36,7 @@ Block facts: `module_spec.md`. Numbers: `layout/sidis/summary_*_S1.md` (made by 
 
 ## 1. The unit: a sector and its pieces
 
-![unit](module/figs/unit_half_sector.png)
-
-- One sPHENIX half-sector is 24 blocks long (about 150 cm) and 4 blocks wide.
-- The slides cut it every 4 blocks into **pieces 1–6**. Blocks stay glued to their sawtooth support and light guides (LG); nothing else is cut.
-- The block tilt grows along the sector, 0° at piece 1 to 46° at piece 6, because the sPHENIX blocks point at a vertex about 1 m away.
-- The SoLID target is about 8 m away, so the tilt fits SoLID only for pieces 1–2.
-- **Orientation A** (your preference) is the native sPHENIX orientation: the grey LG / SiPM end faces the target.
-- In SoLID the sector's long direction becomes a horizontal bar (X) and the sPHENIX radius becomes the beam direction (z).
-
-**Check of my rebuild.** I rebuilt the sector from the sPHENIX production geometry file and C++ code and checked it against sPHENIX itself:
-- no overlaps between blocks;
-- 0.38 mm gaps between neighbours (= 2 × their assembly spacing);
-- median depth 19.7 X0 seen from their IP (TDR: 20.1 X0). See `module/validate_native_sector.md`.
-
-The piece lengths also reproduce the slide's numbers: 46/52/56/118/150 cm on the slide vs 44/51/56/119/149 cm here.
+Moved to `layout_pvdis.md`, section 3 (with the sector pair and its box).
 
 ---
 
@@ -60,9 +48,9 @@ The slide (p9, drawn for PVDIS) for comparison:
 
 ![slide p9](layout/slide_p9_pvdis.png)
 
-S1 builds the same pattern for SIDIS FA. Units are **uncut runs** of a sector, placed rigidly with native block spacing, so a run has no cracks along it.
-- **Rows crossing the hole:** one half-sector "123456" on each side, piece 1 at the hole edge.
-- **Rows outside the hole:** a native full sector "654321|123456", centred.
+S1 builds the same pattern for SIDIS FA. Units are **uncut runs** of a sector or sector pair, placed rigidly with native block spacing, so a run has no cracks along it.
+- **Rows crossing the hole:** one sector "123456" on each side, piece 1 at the hole edge.
+- **Rows outside the hole:** a native sector pair "654321|123456", centred.
 - **Outermost rows:** shortened by cutting, "54321|12345" then "321|123", as on the slide.
 - **Stacking:** flat (the slide's side-view option 1).
 - **Envelope:** runs may stick out past R 220 by up to 30 cm. Following your note, the radius only has to be roughly right.
@@ -72,15 +60,15 @@ S1 builds the same pattern for SIDIS FA. Units are **uncut runs** of a sector, p
 - **Left:** the blocks seen from the target, labelled with each bar's run.
 - **Right:** depth along straight tracks.
 - **Uncovered areas:**
-  - the corners beside the full-sector bars, |X| ≈ 150–200 cm at |Y| ≈ 110–190 cm;
+  - the corners beside the sector-pair bars, |X| ≈ 150–200 cm at |Y| ≈ 110–190 cm;
   - thin cracks between bars;
   - small slivers at the hole edge, because the bars start on the hole circle at their inner edge, as drawn on the slide.
 
 ![S1 top](layout/sidis/figs/S1_A_tol6_top.png)
 
-A full-sector bar seen from above: the native sawtooth, with the light guides (grey) toward the target.
+A sector-pair bar seen from above: the native sawtooth, with the light guides (grey) toward the target.
 
-| S1 variant | Half-sectors (of 64) | Cuts | Blocks | No absorber | < 10 X0 | Angle median (10–90 %), max |
+| S1 variant | Sectors (of 64) | Cuts | Blocks | No absorber | < 10 X0 | Angle median (10–90 %), max |
 |---|---|---|---|---|---|---|
 | **overhang ≤ 30 cm (baseline)** | 40 | **8** | 3584 | 14.2 % | 20.7 % | 16.3° (4.2–30.5), 36° |
 | strict, runs end within R 220 + 6 cm | 40 | 28 | 3136 | 22.5 % | 29.3 % | 13.8° (3.9–29.0), 36° |
@@ -112,8 +100,8 @@ S1 baseline per piece type (same physics as before: the tilted outer pieces are 
 
 ![S1 B top](layout/sidis/figs/S1_B_tol6_top.png)
 
-- Turning a full sector so its light guides point downstream makes its tilted blocks lean against the tracks. Compare the red track lines with the end pieces.
-- In a half-sector bar the other half can be chosen to fix the direction; in a full-sector bar it cannot.
+- Turning a sector pair so its light guides point downstream makes its tilted blocks lean against the tracks. Compare the red track lines with the end pieces.
+- In a bar of single sectors, the mirror side of each sector can be chosen to fix the direction; in a sector-pair bar it cannot.
 - Result: angles up to 56° and more shallow tracks.
 
 **Filling the corners:** see S2 in section 3.
@@ -129,17 +117,17 @@ S2 keeps the same principle as S1: uncut runs, few cuts, flat bars, SiPM facing 
 Each red dot is a track that crosses no absorber (200,000 random straight tracks from the target).
 
 S1 loses coverage in three places:
-1. **Corners beside the full-sector bars.** A full sector reaches only ±149 cm, but the annulus needs about ±200 cm there.
+1. **Corners beside the sector-pair bars.** A sector pair reaches only ±149 cm, but the annulus needs about ±200 cm there.
 2. **Above and below the hole.** The slide stacks two bars meeting at Y = 0. The last bar crossing the hole then starts its runs at X ≈ ±38 cm and leaves a strip empty.
 3. **Thin cracks between bars.**
 
 Steps, each one switchable in `layout_study.py` (layout name `S2` + letters):
 
-| Step | No absorber (annulus) | Interior R 105–210 | Cuts | Half-sectors (of 64) | Blocks |
+| Step | No absorber (annulus) | Interior R 105–210 | Cuts | Sectors (of 64) | Blocks |
 |---|---|---|---|---|---|
 | S1 (slide pattern) | 14.2 % | 7.2 % | 8 | 40 | 3584 |
-| + **x**: extend short bars with a run "1", "12" or "123" from a fresh half-sector, piece 1 next to the bar end | 9.3 % | 3.9 % | 20 | 52 | 3840 |
-| + **c, h**: centre one bar on Y = 0, so the bar edges fall at about the hole radius; a bar reaching past the hole top becomes a full-sector bar | 6.0 % | 3.1 % | 24 | 58 | 4160 |
+| + **x**: extend short bars with a run "1", "12" or "123" from a fresh sector, piece 1 next to the bar end | 9.3 % | 3.9 % | 20 | 52 | 3840 |
+| + **c, h**: centre one bar on Y = 0, so the bar edges fall at about the hole radius; a bar reaching past the hole top becomes a sector-pair bar | 6.0 % | 3.1 % | 24 | 58 | 4160 |
 | + **e**: split bars start on the hole circle at their outer edge | 5.5 % | 3.1 % | 24 | 58 | 4160 |
 | + **r**: extensions taken from cut-off leftovers first (decision 9) = **S2** | **5.3 %** | 3.2 % | **16** | **44** | 4096 |
 | (+ f: fan each bar a few degrees about X, slide side-view option 2) | 5.0 % | 2.7 % | 24 | 58 | 4160 |
@@ -147,8 +135,8 @@ Steps, each one switchable in `layout_study.py` (layout name `S2` + letters):
 ![S2 front](layout/sidis/figs/S2chexr_A_tol30_front.png)
 
 S2 = `S2chexr`:
-- **Middle band:** uncut "123456" half-sectors from the hole edge.
-- **Above and below the hole:** full sectors "654321|123456".
+- **Middle band:** uncut "123456" sectors from the hole edge.
+- **Above and below the hole:** sector pairs "654321|123456".
 - **Ends of those bars:** extension runs, mostly leftovers cut off the outermost bars ("56", "4"); two are fresh.
   - 14 of the 16 extensions come from leftovers. Only two "3456" leftovers stay unused (128 blocks).
   - Leftovers start at a tilted piece, so these corners see larger angles than fresh "1"/"12" runs would. The median incidence of the layout rises from 14.6° to 17.7°.
@@ -165,12 +153,12 @@ Top view of a bar:
 
 **What remains empty** (5.3 %):
 - the cracks between bars (5 mm gap);
-- the native ~6 mm seam at X = 0, where sPHENIX's two half-sectors meet;
+- the native ~6 mm seam at X = 0, where sPHENIX's two sectors meet;
 - small slivers at the outer edge.
 
 **Costs compared with S1:**
 - 16 cuts instead of 8;
-- 44 half-sectors instead of 40;
+- 44 sectors instead of 40;
 - 4096 blocks (67 % of sPHENIX).
 
 **Not worth it:** fanning the bars (f). It gains 0.5 %, adds a tilted support per bar, and raises the minimum angle to about 6°.

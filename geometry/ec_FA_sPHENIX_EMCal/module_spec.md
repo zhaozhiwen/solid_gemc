@@ -5,10 +5,15 @@ Sources, in order of authority for geometry:
    `CEMC/Geometry_2023ProjTilted`, commit 2a978b3). Loaded by `macros/common/G4_CEmc_Spacal.C` (macros commit in
    `sphenix_ref/macros_commit.txt`).
 2. **Detector code:** `PHG4FullProjTiltedSpacalDetector.cc`, `PHG4CylinderGeom_Spacalv1/v3` (coresoftware 4bd192f),
-   ported in `sphenix_emcal_geom.py`. Output: `module/sphenix_sector_blocks.csv` (one row per block of one sector, cm).
+   ported in `sphenix_emcal_geom.py`. Output: `module/sphenix_sector_pair_blocks.csv` (one row per block of one sector pair, 192 blocks, cm).
 3. **TDR (2019) Chapter 3:** `sphenix_ref/tdr_emcal.md` (route 3, checked against `tdr_emcal_p69-88.txt`). This is a
    design document, used as a cross-check.
 4. **HELIA slides:** `HELIA_ECal_options_latest.pdf`.
+
+**Terms (2026-12-18).** We use the TDR wording, because that is the mechanical unit:
+- **sector** = 96 blocks (24 η × 4 φ), one z half; built and installed as one unit in its own stainless box (TDR 3.2.3); 64 in total.
+- **sector pair** = the two sectors at the same φ, joined at η = 0 (z = 0). The sPHENIX Geant4 code and XML call this a "sector" (`azimuthal_n_sec` = 32).
+- **block** = one absorber block (module), 2 × 2 towers. The Geant4 code calls a block a "tower"; a TDR tower is one light guide, 1/4 block.
 
 Regenerate: `python3 -I sphenix_emcal_geom.py sphenix_ref/cemc_geoparams-0-0-4294967295-1673617702.xml module/`
 
@@ -16,7 +21,7 @@ Regenerate: `python3 -I sphenix_emcal_geom.py sphenix_ref/cemc_geoparams-0-0-429
 
 | Quantity | Value | Source / check |
 |---|---|---|
-| Blocks | 6144 = 32 φ-sectors × 192 (2 halves × 24 η × 4 φ) | XML; TDR 3.2.1 |
+| Blocks | 6144 = 64 sectors × 96 (24 η × 4 φ); 32 in φ × 2 in z | XML; TDR 3.2.1, 3.2.3 |
 | Shape | G4Trap, tapered in both directions (2D projective) | XML |
 | Narrow face (light-guide end) | 4.571 × 5.051 cm (azimuthal × polar), same for all 24 η positions | XML; TDR drawing: 47.8/46.1 × 50.5 mm |
 | Wide face | 5.07–5.26 × 5.05–5.78 cm, depends on η | XML; TDR drawing (block 22): 53.0/51.1 × 54.4 mm |
@@ -28,7 +33,7 @@ Regenerate: `python3 -I sphenix_emcal_geom.py sphenix_ref/cemc_geoparams-0-0-429
 | Fiber | core polystyrene Ø 0.044 cm, PMMA cladding 0.0015 cm, outer r 0.0235 cm; BCF-12 | XML; TDR Table 3.1 |
 | Fiber area fraction | ≈ 0.186 of the block cross-section | 2668 · π · 0.0235² / mean cross-section 24.8 cm² |
 | Absorber | `Spacal_W_Epoxy`: 12.18 g/cm³, W 0.969, C 0.029, H 0.002 (mass) | PHG4Reco.cc (as in `prototype/spacal_proto3`) |
-| Block material, homogenized (Phase 3) | **10.11 g/cm³**, W 0.9503, C 0.0463, H 0.0035 (mass) | 0.814 · absorber + 0.186 · fiber (polystyrene, 1.05 g/cm³) |
+| Block material, homogenized (layout depth estimates only; GEMC uses real fibers) | **10.11 g/cm³**, W 0.9503, C 0.0463, H 0.0035 (mass) | 0.814 · absorber + 0.186 · fiber (polystyrene, 1.05 g/cm³) |
 | X0, homogenized | **0.698 cm** (7.06 g/cm²) | computed from the mass fractions above; TDR: X0 ≈ 7 mm, density 9–10 g/cm³ |
 | Molière radius, sampling fraction | ≈ 2.3 cm, ≈ 2.3 % | TDR 3.2.1, Table 3.2 |
 | Depth along the axis | 18.6–21.1 X0 | length / X0; TDR: average 20.1 X0, ≥ 18 X0 from the vertex |
@@ -51,9 +56,9 @@ side (Al support, strong back) upstream. Its thickness is not in the TDR, so it 
 
 ## Sector and the cut pieces
 
-- One half-sector = 24 η rows × 4 φ blocks = 96 blocks. Block centres reach z = 142 cm; the vertex extent is 0.3–149.2 cm.
+- One sector = 24 η rows × 4 φ blocks = 96 blocks. Block centres reach z = 142 cm; the vertex extent is 0.3–149.2 cm.
 - Azimuthal width at the light-guide face 18.5 cm, at the back face 21.3 cm. Slides say "16–22 cm"; TDR chords are 177/192/228 mm at R 900/975/1156 mm.
-- Pieces from cutting a half-sector every 4 η rows (slide p6). Vertex z extent and polar tilt range:
+- Pieces from cutting a sector every 4 η rows (slide p6). Vertex z extent and polar tilt range:
 
 | Piece | z extent (cm) | length (cm) | tilt (deg) |
 |---|---|---|---|
@@ -75,12 +80,37 @@ Consecutive pieces overlap in z because the blocks are tilted (sawtooth). The co
 | 136 cm | "321123", both halves | 2 × 68 cm |
 | 150 cm | 1–6 | 148.9 cm |
 
-- Stock: 32 pieces of each type for each half-sector side (z > 0 and z < 0, mirror images), so 64 per type and 384 in total. The slides also give part of the stock to other uses (LAEC); this study does not subtract that.
+- Stock: 32 pieces of each type for each sector side (z > 0 and z < 0, mirror images), so 64 per type and 384 in total. The slides also give part of the stock to other uses (LAEC); this study does not subtract that.
+
+## Sector box: slide 6 against the sPHENIX simulation
+
+Decision 13: each sector is reused in its own box, as it is. Slide 6 (EMCal Sector 0 mechanics, 2018) shows the real sector:
+
+![slide 6](module/figs/slide_p6_sector_box.png)
+
+Only the three lengths (67.5", 59.5", 53.5") are printed on the slide, each with "~". Measured on the slide rendered at 300 dpi, the three brackets give 35.7, 35.1 and 35.8 px per inch, so they are drawn to one scale (within 2 %). The box bracket starts 0.6" left of the blocks bracket and ends 8.4" (21 cm) right of it, at the piece-6 end. The source is "EMCal Sector 0 Mechanics", July 2018: the first sector, not necessarily the production drawing. Entries marked "by eye" are not measured.
+
+| Quantity | Slide 6 / TDR (real sector) | sPHENIX simulation (config 5) | Match? |
+|---|---|---|---|
+| Box length along z | **67.5" = 171.5 cm** (slide; the bracket is to scale, see below) | end walls at z = 0.06 and 149.41 cm: box **149.4 cm** | **no**: 22 cm short |
+| Blocks + sawtooth length | 59.5" = 151.1 cm | blocks 0.29–149.18 cm = 148.9 cm (no sawtooth) | yes, within 2 cm |
+| Box beyond the blocks | 67.5" − 59.5" ≈ 20 cm in total; by eye all of it at the high-η end (cable and cooling exit, connectors, handle) and the box flush with the blocks at η = 0 | 0.27 cm at both ends | **no** |
+| Electronics / cooling | 53.5" = 135.9 cm long, preamp boards, Cu cooling pipes, inside the box | not in the box; a 1.5 cm Teflon cylinder (`CEMC_ELECTRONICS`) | no (approximated outside) |
+| Depth (radial) | 25.6 cm: LG + electronics 7.5, W/SciFi 14.4, rails 3.7 (TDR Fig. 3.12); whether the rails are inside the sheet-metal box is not shown; slide side view similar by eye | enclosure R 93.5–113.3 cm: **19.8 cm** (LG + blocks only) | **no**: 5.8 cm thinner |
+| Width (φ) | 17.7 cm at the inner face, 19.2 at the W/SciFi inner face, 22.8 at the outer face (TDR Fig. 3.12, symmetric 11.25° wedge) | 18.4 cm inner, 22.4 cm outer; the wedge is **tilted 9°** with the blocks, so its full horizontal extent is 23.5 cm | widths yes; tilt unknown |
+| Walls | "sheetmetal box", "thin walled stainless steel" (TDR 3.2.3); thickness not given | SS310, 0.0762 cm (0.03"), side walls on both φ faces, end walls at both ends | thickness unverified |
+| Support inside | blocks epoxied (DP460, ~0.5 mm) to an Al sawtooth on a strong back; rails | none; a 0.5 cm SS310 cylinder (`CEMC_SPT`) outside | no (approximated outside) |
+| Weight | 326 kg per sector (slide, TDR) | not checked | — |
+
+Conclusions:
+- The simulation box is a tight shell around the blocks and light guides. The real box is 22 cm longer (all at the high-η end) and 5.8 cm deeper, and holds the electronics, cooling and sawtooth.
+- For the layout, the footprint is what counts: **171.5 cm long** (real), and about **22.8–23.5 cm wide** (TDR, or the simulation's tilted wedge). The layouts without the box stacked the bars at a 21.8 cm pitch (block back face 21.3 cm + 0.5 cm gap); with the real box the pitch is 23.3 cm (`layout_pvdis.md`).
+- Not known from slides or TDR: whether the real box is tilted 9° like the blocks, the exact wall thickness, whether the 3.7 cm rail layer is inside the box, and what sticks out past the 67.5" (by eye the connector rack and handle reach a little further).
 
 ## Checks done
 
-- **Port of the sector assembly.** On one native sector, the SAT separation between all 514 neighbouring block pairs is ≥ 0.038 cm (= 2 × `assembly_spacing` 0.019 cm), with no overlaps. Light-guide frusta are ≥ 0.034 cm from neighbours. See `module/validate_native_sector.md`.
-- **Ray trace from the sPHENIX IP.** Median 19.7 X0 (TDR: 20.1 X0 average); 1 % of rays below 11.9 X0, 0.16 % below 10 X0. See `module/validate_native_sector.png`.
+- **Port of the sector assembly.** On one native sector pair, the SAT separation between all 514 neighbouring block pairs is ≥ 0.038 cm (= 2 × `assembly_spacing` 0.019 cm), with no overlaps. Light-guide frusta are ≥ 0.034 cm from neighbours. See `module/validate_native_sector_pair.md`.
+- **Ray trace from the sPHENIX IP.** Median 19.7 X0 (TDR: 20.1 X0 average); 1 % of rays below 11.9 X0, 0.16 % below 10 X0. See `module/validate_native_sector_pair.png`.
 - **Slide numbers.** Fibers per block (2668), piece lengths (table above) and sector width all match.
 
 ## TDR inconsistencies noted (see `sphenix_ref/tdr_emcal.md`)

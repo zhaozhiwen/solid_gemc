@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""sPHENIX 2023 barrel EMCal: rebuild one sector's blocks and light guides (LG) from the production XML.
+"""sPHENIX 2023 barrel EMCal: rebuild one sector pair's blocks (192, both z halves) and light guides (LG) from the production XML.
 
 Ports PHG4FullProjTiltedSpacalDetector::Construct_AzimuthalSeg / Construct_LightGuide
 (coresoftware 4bd192f) with the radius/thickness overrides of macros/common/G4_CEmc_Spacal.C.
 
 Usage: python3 -I sphenix_emcal_geom.py sphenix_ref/cemc_geoparams-0-0-4294967295-1673617702.xml module/
-Writes module/sphenix_sector_blocks.csv (one row per block, sPHENIX frame, cm) and prints checks.
+Writes module/sphenix_sector_pair_blocks.csv (one row per block, sPHENIX frame, cm) and prints checks.
 
 sPHENIX frame: z = beam, y = radial (sector centred on +y), x = azimuthal.
 """
@@ -135,7 +135,7 @@ def main(xml, outdir):
                                  'centralX', 'centralY', 'centralZ')}))
 
     os.makedirs(outdir, exist_ok=True)
-    out = os.path.join(outdir, 'sphenix_sector_blocks.csv')
+    out = os.path.join(outdir, 'sphenix_sector_pair_blocks.csv')
     with open(out, 'w', newline='') as fo:
         w = csv.DictWriter(fo, fieldnames=list(rows[0].keys()))
         w.writeheader()
@@ -151,8 +151,8 @@ def main(xml, outdir):
     print("LG outer surface min radius ~ %.3f cm" % min(r['lgout_y'] for r in rows))
     half = [r for r in rows if r['cz'] > 0]
     erows = sorted(set(r['eta_row'] for r in half))
-    print(f"half-sector (z>0): {len(half)} blocks, {len(erows)} eta rows, phi bins {sorted(set(r['phi_bin'] for r in half))}")
-    print("half-sector z span (vertices): %.3f - %.3f cm" % (min(r['zmin_vtx'] for r in half), max(r['zmax_vtx'] for r in half)))
+    print(f"sector (z>0): {len(half)} blocks, {len(erows)} eta rows, phi bins {sorted(set(r['phi_bin'] for r in half))}")
+    print("sector z span (vertices): %.3f - %.3f cm" % (min(r['zmin_vtx'] for r in half), max(r['zmax_vtx'] for r in half)))
     print("\nper eta position (phi bin 0):  k  id  centre(y,z)  polar_tilt  azim_tilt  L  front(w x h)  back(w x h)")
     for k, e in enumerate(erows, 1):
         r = [x for x in half if x['eta_row'] == e and x['phi_bin'] == 0][0]

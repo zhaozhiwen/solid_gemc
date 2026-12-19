@@ -1,34 +1,35 @@
 #!/usr/bin/env python3
-"""Phase 2 layout feasibility: sPHENIX EMCal half-sector runs arranged as the SoLID forward-angle EC (SIDIS, PVDIS).
+"""Phase 2 layout feasibility: sPHENIX EMCal sector runs arranged as the SoLID forward-angle EC (SIDIS, PVDIS).
 
 Usage:
-  python3 -I layout_study.py module/sphenix_sector_blocks.csv module/ validate
-  python3 -I layout_study.py module/sphenix_sector_blocks.csv layout/sidis/ S1 S2chexr --tol 30 [--orient A|B]
-  python3 -I layout_study.py module/sphenix_sector_blocks.csv layout/pvdis/ S1 P1 P2 --setup PVDIS
+  python3 -I layout_study.py module/sphenix_sector_pair_blocks.csv module/ validate
+  python3 -I layout_study.py module/sphenix_sector_pair_blocks.csv layout/sidis/ S1 S2chexr --tol 30 [--orient A|B]
+  python3 -I layout_study.py module/sphenix_sector_pair_blocks.csv layout/pvdis/ P2 --setup PVDIS   (several layouts in one call -> one combined summary)
 
-Unit placed = a rigid piece: 4 eta rows x 4 phi blocks of one sPHENIX half-sector, cut at the slide-p6 lines.
-Piece k (1..6) = eta rows 4k-3..4k counted from the sector centre (eta = 0). Light guides (LG) stay glued.
+Unit placed = a rigid piece: 4 eta rows x 4 phi blocks of one sPHENIX sector, cut at the slide-p6 lines.
+Piece k (1..6) = eta rows 4k-3..4k counted from the eta = 0 end of the sector. Light guides (LG) stay glued.
 
 Orientation (PLAN.md)
   A  LG + SiPM end faces the target. This is the native sPHENIX orientation (TDR 3.2: read out at the inner radius).
   B  LG + SiPM downstream (piece turned 180 deg about the vertical axis).
 
 SoLID frame: z = beam, target centre at z = ZT; the layout's upstream-most point (LG or block) is at z = ZF.
-sPHENIX -> SoLID piece frame (A): X = z_s, Y = x_s, Z = y_s. The z_s < 0 half-sector is the mirror image of
+sPHENIX -> SoLID piece frame (A): X = z_s, Y = x_s, Z = y_s. The z_s < 0 sector is the mirror image of
 the z_s > 0 one; a 180 deg turn about the beam axis flips the sign of the 9 deg azimuthal tilt. Of these four
 variants, each quadrant gets the one whose eta tilt opens outward in X and whose azimuthal tilt has the sign of
 the track's Y angle.
 
-Layouts: rigid uncut runs of half-sectors at native block spacing, no re-aiming (see build_slide, build_pinwheel).
+Layouts: rigid uncut runs of sectors at native block spacing, no re-aiming (see build_slide, build_pinwheel).
 Every run and bar is pushed toward its neighbour until a convex-solid clearance test (separating axes, block
 and LG frustum) reports clearance = GAP, so wedge-shaped blocks may nest.
   S1, S2<flags>  slide p9 pattern: horizontal bars (S2 flags: build_slide). PVDIS S1 = flags nv (no cuts +
                  corner columns turned 90 deg).
-  P1, P2         pinwheel of whole half-sectors (round hole / square hole), PVDIS.
+  P1, P2         pinwheel of whole sectors (round hole / square hole), PVDIS.
 --tol T           : S layouts: a run may end at most T cm beyond the outer circle.
 --gap G           : clearance between pieces and between bars (cm, default 0.5; sPHENIX blocks: 0.038).
 --setup SIDIS|PVDIS : target, old FA EC front and annulus (SETUPS); write PVDIS outputs to layout/pvdis/.
---rphys R         : hard limit on the physical radius of blocks / LG (default off; magnet endcap iron at 270 cm).
+--rphys R         : hard limit on the physical radius of blocks / LG / boxes (default off; magnet endcap iron at 270 cm).
+--box real|sim|none : place the sector box with every whole sector (decision 13); clearance GAP is then box to box.
 
 Metrics: straight rays from the target centre (no field, no target length), block absorber only, homogenized X0.
 """
@@ -50,7 +51,7 @@ TOL = 6.0            # S1: a run may end at most TOL cm beyond the outer circle 
 READOUT = 7.5 - 2.54  # orientation A: readout space (TDR 7.5 cm: LG + SiPM boards + cables) beyond the LG tips;
                       # the layout's LG tips sit at ZF + READOUT so the readout space starts at the old EC front (decision 10)
 FAN = 6.0            # S2 'f': mean block axis of a bar this many deg off the track in Y (> 5.6 deg wedge half-angle)
-NSTOCK = 32          # pieces of each (type, half-sector side) available: 32 phi sectors
+NSTOCK = 32          # pieces of each (type, sector side) available: 32 sector pairs
 L = ZF - ZT
 SETUP = 'SIDIS'
 RPHYS = math.inf     # --rphys R: hard limit on the physical radius of any block or LG corner (off by default).
@@ -58,6 +59,48 @@ RPHYS = math.inf     # --rphys R: hard limit on the physical radius of any block
 # --setup: target centre, old FA EC front (front of its Pb shield), annulus, old shower back face
 SETUPS = {'SIDIS': (-350.0, 439.182, 95.0, 220.0, 489.698),
           'PVDIS': (10.0, 332.182, 100.0, 250.0, 382.698)}   # PVDIS: user's rough envelope R 100..250 (old EC 100..265)
+
+
+def sim_box_section():
+    """Sector box of the sPHENIX simulation (PHG4FullProjTiltedSpacalDetector::Construct_AzimuthalSeg, config 5) in the
+    sPHENIX frame: cross-section polygon (x_s, y_s), ccw from the inner -x corner. Radius 93.5 and thickness 20.5 cm
+    are set by G4_CEmc_Spacal.C; the box is tilted 9 deg with the blocks. Its z range per sector is BOX_SIM_Z."""
+    nsec, tilt, r0, th = 32, -0.15707963267948966, 93.5, 20.5
+    hcb = (r0 + th) * math.tan(math.pi / nsec) + abs(th * 0.5 * math.tan(tilt))
+    r1 = math.sqrt((r0 + th) ** 2 - hcb ** 2)
+    depth = r1 - r0
+    hhw = 0.5 * (r0 + r1) * math.tan(math.pi / nsec)
+    w1 = math.tan(tilt - math.pi / nsec) * depth * 0.5
+    w2 = math.tan(tilt + math.pi / nsec) * depth * 0.5
+    cadj, ihw, ohw = 0.5 * (w1 + w2), hhw + 0.5 * (w1 - w2), hhw + 0.5 * (w2 - w1)
+    return np.array([[cadj - ihw, r0], [cadj + ihw, r0], [-cadj + ohw, r1], [-cadj - ohw, r1]])
+
+
+BOX_WALL = 0.0762                      # SS310 side / end wall thickness (XML sidewall_thickness), cm
+BOX_SIM_Z = (0.019, 149.451)           # simulation box per sector along z_s (end walls incl.), cm
+BOX_REAL_Z = (0.0, 171.45)             # slide 6: sheet-metal box 67.5"; flush at eta = 0 read by eye from the drawing
+BOX_REAL_R = (90.0, 115.57)            # TDR Fig. 3.12 envelope, incl. the 3.7 cm rail layer (inside the box or not: unknown)
+BOX = 'none'         # --box real|sim|none: sector box solid placed with every whole sector (decision 13)
+
+
+def box_solid(kind, side):
+    """8-vertex convex box of one whole sector (side +1: z_s > 0, -1: mirror image) in the sPHENIX frame, vertex
+    order as a G4Trap (0-3 at one z end, 4-7 at the other). 'sim': the sPHENIX simulation box. 'real' (user,
+    2026-12-18): the simulation box's tilted side walls extended to the TDR depth BOX_REAL_R, length BOX_REAL_Z."""
+    P = sim_box_section()
+    if kind == 'real':
+        r0, r1 = BOX_REAL_R
+        L_, R_ = (P[0], P[3]), (P[1], P[2])            # left and right side-wall lines (inner point, outer point)
+
+        def at(line, y):
+            (xa, ya), (xb, yb) = line
+            return xa + (xb - xa) * (y - ya) / (yb - ya)
+        P = np.array([[at(L_, r0), r0], [at(R_, r0), r0], [at(R_, r1), r1], [at(L_, r1), r1]])
+        z0, z1 = BOX_REAL_Z
+    else:
+        z0, z1 = BOX_SIM_Z
+    q = [P[0], P[1], P[3], P[2]]                        # G4Trap order: (x lo, y lo), (x hi, y lo), (x lo, y hi), (x hi, y hi)
+    return np.array([[x, y, side * z] for z in (z0, z1) for x, y in q])
 
 
 # ----------------------------------------------------------------------------- geometry helpers
@@ -148,13 +191,13 @@ def eta_type(e):
 
 
 def run_etas(m, side, a=1):
-    """eta rows of pieces a..m of the z > 0 (side +1) or z < 0 (side -1) half-sector"""
+    """eta rows of pieces a..m of the z > 0 (side +1) or z < 0 (side -1) sector"""
     return [101 + i for i in range(4 * (a - 1), 4 * m)] if side > 0 else [99 - i for i in range(4 * (a - 1), 4 * m)]
 
 
 class Piece:
     """Rigid unit in its own frame (origin at the centroid of all its points): one cut piece (k, half), or with
-    `etas` any uncut run of a sector (pieces 1..m of one half, or of both halves)."""
+    `etas` any uncut run of a sector pair (pieces 1..m of one sector, or of both)."""
 
     def __init__(self, rows, k, half, turn, orient, etas=None, label=''):
         if etas is None:
@@ -168,6 +211,8 @@ class Piece:
         F = lg_frustum(V, A, np.array([b['LG'] for b in bl]), np.array([b['LG_taper'] for b in bl]))
         c = np.concatenate([V.reshape(-1, 3), F.reshape(-1, 3)]).mean(0)
         self.V, self.F, self.A = V - c, F - c, A
+        sides = [sd for sd in (1, -1) if BOX != 'none' and set(run_etas(6, sd)) <= set(etas)]   # whole sectors
+        self.B = (np.array([box_solid(BOX, sd) for sd in sides]) @ M.T - c) if sides else np.zeros((0, 8, 3))
         self.c0 = c                                  # centroid removed (to re-place a sub-run in its parent's spot)
         self.Ad = A * np.sign(A[:, 2:3])            # block axis oriented downstream
         self.k, self.half, self.turn, self.orient = k, half, turn, orient
@@ -176,8 +221,8 @@ class Piece:
 
 
 def rphys(p):
-    """largest physical radius of the corners of a Placed (blocks and LG)"""
-    q = p.pts()
+    """largest physical radius of the corners of a Placed (blocks, LG and sector boxes)"""
+    q = p.ext_pts()
     return np.hypot(q[:, 0], q[:, 1]).max()
 
 
@@ -187,6 +232,7 @@ class Placed:
         self.V = pc.V @ R.T + self.t
         self.F = pc.F @ R.T + self.t
         self.A = pc.A @ R.T
+        self.B = pc.B @ R.T + self.t
 
     def moved(self, d):
         return Placed(self.pc, self.R, self.t + np.asarray(d, float))
@@ -196,6 +242,14 @@ class Placed:
 
     def pts(self):
         return self.solids().reshape(-1, 3)
+
+    def hard(self):
+        """solids for the clearance test: the sector boxes if any, else blocks and LG frusta"""
+        return self.B if len(self.B) else self.solids()
+
+    def ext_pts(self):
+        """all corners incl. the sector boxes (physical extent; pts() = blocks + LG, used for coverage)"""
+        return np.concatenate([self.pts(), self.B.reshape(-1, 3)])
 
     def proj(self, axis):
         """coordinate of all points centrally projected from the target onto z = ZF"""
@@ -207,8 +261,8 @@ def clearance(new, others):
     """min separation between the solids of `new` and those of the Placed list `others` (+inf if far apart)."""
     if not others:
         return np.inf
-    S = new.solids()
-    O = np.concatenate([o.solids() for o in others])
+    S = new.hard()
+    O = np.concatenate([o.hard() for o in others])
     slo, shi = S.min(1) - 2 * GAP, S.max(1) + 2 * GAP
     olo, ohi = O.min(1), O.max(1)
     m = np.all((ohi[None] >= slo[:, None]) & (olo[None] <= shi[:, None]), axis=2)   # (s, o)
@@ -253,7 +307,7 @@ def build(rows, layout, orient):
     if layout.startswith('S1'):                  # S1, or S1 + flags (v: corner columns, n: no cuts)
         flags = layout[2:]
         if layout == 'S1' and SETUP == 'PVDIS':
-            flags = 'nv'                         # PVDIS S1: whole runs only + whole half-sector corner columns
+            flags = 'nv'                         # PVDIS S1: whole runs only + whole sector corner columns
         return build_slide(rows, orient, flags)
     if layout.startswith('S2'):
         return build_slide(rows, orient, layout[2:])
@@ -269,9 +323,9 @@ def build(rows, layout, orient):
 def build_slide(rows, orient, flags='', seed=None):
     """S1: the layout of slide p9 (HELIA_ECal_options_latest.pdf), cut as little as possible.
     Flat horizontal bars stacked outward from Y = 0. Units are rigid, uncut runs at native block spacing.
-      - bar crossing the beam hole: on each side one half-sector, pieces m..1 with piece 1 at the hole edge
+      - bar crossing the beam hole: on each side one sector, pieces m..1 with piece 1 at the hole edge
         (hole circle at the bar's inner |Y| edge, as drawn on the slide);
-      - bar outside the hole: one native full sector m..1|1..m centred at X = 0.
+      - bar outside the hole: one native sector pair m..1|1..m centred at X = 0.
     m = the longest run (<= 6) whose projected outer end stays within the outer circle (+ TOL) at the bar's outer
     |Y| edge: m = 6 means no cut; the outermost bars get cut (slide: blue 5..1|1..5, red 3 2 1 1 2 3).
     Outer corners not reached by a 6-piece run are left uncovered (no extensions), as on the slide.
@@ -279,15 +333,15 @@ def build_slide(rows, orient, flags='', seed=None):
     S2 = S1 + improvements with the same principle (uncut runs, few cuts, flat bars, SiPM facing the target),
     switched on by flag letters:
       c  one bar centred on Y = 0 (instead of two bars meeting at Y = 0): the stack edges then fall near the hole edge;
-      h  only bars lying entirely inside the hole band (|Y| < RMIN) are split into two half-sector runs; a bar that
-         reaches past the hole top becomes a full-sector bar (it may overlap the hole a little);
+      h  only bars lying entirely inside the hole band (|Y| < RMIN) are split into two sector runs; a bar that
+         reaches past the hole top becomes a sector-pair bar (it may overlap the hole a little);
       e  split bars start on the hole circle at their OUTER |Y| edge (no uncovered slivers at the hole);
       x  a bar whose run ends more than 10 cm short of the outer circle gets an extension run 1..k (from an unused
-         half-sector, one cut if k < 6) on that side, piece 1 next to the run end (its tilt restarts at 0 deg);
+         sector, one cut if k < 6) on that side, piece 1 next to the run end (its tilt restarts at 0 deg);
       f  each bar is fanned (turned about X, slide side-view option 2) so its mean axis is FAN deg further out than
          the track in Y, the same way for every bar;
       r  extensions first reuse cut-off leftover runs a..b (no new cut when used whole, one cut when shortened),
-         and cut a fresh half-sector only when that is clearly better. A pre-pass seeds the pool with the leftovers
+         and cut a fresh sector only when that is clearly better. A pre-pass seeds the pool with the leftovers
          that the bar cuts (outermost bars) will produce anyway.
     Orientation A: the layout is shifted so the LG tips are at ZF + READOUT (readout space starts at ZF).
     """
@@ -319,7 +373,7 @@ def build_slide(rows, orient, flags='', seed=None):
         return p.proj(0).min() if xs > 0 else -p.proj(0).max()
 
     st = dict(nhalf={1: 0, -1: 0}, cuts=0, unused=0, nrun=0, next=0, fan=[], reused=0, rowcut=[])
-    pool = {1: [], -1: []}                      # leftover runs [a, b] per half-sector side
+    pool = {1: [], -1: []}                      # leftover runs [a, b] per sector side
     if seed:
         for half, a, b in seed:
             pool[half].append([a, b])
@@ -349,7 +403,7 @@ def build_slide(rows, orient, flags='', seed=None):
             q = q.moved((xs * (xe + 2.0 - inner_x(q, xs)) * (q.pts()[:, 2].mean() - ZT) / L, 0, 0))
             return push(q, (xs, 0, 0), [last])
         cand = []                               # (score, kind, a, b, q)
-        for k in range(1, 7):                   # fresh half-sector, pieces 1..k
+        for k in range(1, 7):                   # fresh sector, pieces 1..k
             q = place_run(1, k)
             cuts = 1 if k < 6 else 0
             cand.append((abs(outer_x(q, xs) - target) + 20 * cuts + 5, 'fresh', 1, k, q))
@@ -384,7 +438,7 @@ def build_slide(rows, orient, flags='', seed=None):
         target = chord(0.5 * (y0 + y1))
         row = []
         split = (y1 < RMIN) if 'h' in flags else (y0 < RMIN)
-        if split:                                   # two half-sector runs from the hole edge
+        if split:                                   # two sector runs from the hole edge
             ye = y1 if ('e' in flags and y1 < RMIN) else y0
             xin = math.sqrt(max(RMIN ** 2 - ye ** 2, 0.0))
             for xs in (1, -1):
@@ -402,7 +456,7 @@ def build_slide(rows, orient, flags='', seed=None):
                 take(half, m)
                 if 'x' in flags and m == 6:
                     extend(row, best, xs, ys, yc, target)
-        else:                                       # full sector m..1|1..m centred
+        else:                                       # sector pair m..1|1..m centred
             turn = var[(1, ys)][1]
             assert var[(-1, ys)][1] == turn
             best = None
@@ -433,7 +487,7 @@ def build_slide(rows, orient, flags='', seed=None):
         return row
 
     def push_row(row, prev_row, ys):
-        shift = max((ys * q.pts()[:, 1]).max() for q in prev_row) + 1.0 - min((ys * q.pts()[:, 1]).min() for q in row)
+        shift = max((ys * q.ext_pts()[:, 1]).max() for q in prev_row) + 1.0 - min((ys * q.ext_pts()[:, 1]).min() for q in row)
         row = [q.moved((0, ys * shift, 0)) for q in row]
 
         def clear(s_):
@@ -449,7 +503,7 @@ def build_slide(rows, orient, flags='', seed=None):
     central = None
     if 'c' in flags:
         central = make_row(0.0, wy / 2, 0.0, 1)
-        ym = 0.5 * (min(q.pts()[:, 1].min() for q in central) + max(q.pts()[:, 1].max() for q in central))
+        ym = 0.5 * (min(q.ext_pts()[:, 1].min() for q in central) + max(q.ext_pts()[:, 1].max() for q in central))
         central = [q.moved((0, -ym, 0)) for q in central]
         placed += central
     for ys in (1, -1):
@@ -463,7 +517,7 @@ def build_slide(rows, orient, flags='', seed=None):
             if prev_row:
                 row = push_row(row, prev_row, ys)
             else:
-                shift = GAP / 2 - min((ys * q.pts()[:, 1]).min() for q in row)
+                shift = GAP / 2 - min((ys * q.ext_pts()[:, 1]).min() for q in row)
                 row = [q.moved((0, ys * shift, 0)) for q in row]
             placed += row
             prev_row = row
@@ -473,10 +527,10 @@ def build_slide(rows, orient, flags='', seed=None):
     zfront = ZF + (READOUT if orient == 'A' else 0.0)
     placed = [p.moved((0, 0, zfront - zmin)) for p in placed]
     nh = st['nhalf']
-    used = {('half-sectors', 'z>0 side'): nh[1], ('half-sectors', 'z<0 side'): nh[-1]}
+    used = {('sectors', 'z>0 side'): nh[1], ('sectors', 'z<0 side'): nh[-1]}
     rowlabels = [f"{p.pc.label}@Y={p.t[1]:.0f}" for p in placed if p.t[1] > -1 and (p.t[0] >= 0 or '|' in p.pc.label)]
     used['_notes'] = [
-        f"- slide-style rigid runs: {st['nrun']}; half-sectors used {nh[1] + nh[-1]} of 64 (per side {nh[1]} / {nh[-1]} of 32); "
+        f"- slide-style rigid runs: {st['nrun']}; sectors used {nh[1] + nh[-1]} of 64 (per side {nh[1]} / {nh[-1]} of 32); "
         f"cuts {st['cuts']}; blocks cut off and left over {st['unused']}",
         f"- runs, upper half (label@Y, X > 0 side for split bars): {', '.join(rowlabels)}",
         f"- S2 options '{flags}': extension runs {st['next']} ({st['reused']} from leftovers); bar fan turns (deg): "
@@ -496,16 +550,16 @@ def rot_z90(k):
 
 
 def corner_columns(placed, st, var, unit, at_front, chord, nocut=False):
-    """S1 flag v: fill the four corners left by the full-sector bars (|Y| > hole rows, |X| > sector end) with
+    """S1 flag v: fill the four corners left by the sector-pair bars (|Y| > hole rows, |X| > sector-pair end) with
     columns: runs a..b turned by 90 deg about the beam (bars along Y), piece a toward the hole rows, stacked
-    outward in X from the sector ends. Each column takes the run whose far end best matches the outer circle:
+    outward in X from the sector-pair ends. Each column takes the run whose far end best matches the outer circle:
     a whole cut-off leftover (no cut; S1's own bar-cut leftovers first), part of one (1 cut), or a fresh spare
-    half-sector cut to 1..k (1 cut; its k+1..6 goes to the pool). Score as S2 extensions:
-    |reach - target| + 20 per cut (+5 for a fresh half-sector). Modifies `placed` and `st` in place.
-    nocut (flag n): only whole spare half-sectors 1..6 (no cut, no leftovers); columns may pass the outer circle."""
+    sector cut to 1..k (1 cut; its k+1..6 goes to the pool). Score as S2 extensions:
+    |reach - target| + 20 per cut (+5 for a fresh sector). Modifies `placed` and `st` in place.
+    nocut (flag n): only whole spare sectors 1..6 (no cut, no leftovers); columns may pass the outer circle."""
     pool = [list(r) for r in st['rowcut']]          # [half, a, b] leftover runs
     cols = []
-    # nocut: each corner gets an equal share of the spare half-sectors of its side (its innermost columns)
+    # nocut: each corner gets an equal share of the spare sectors of its side (its innermost columns)
     corners = [(sx, sy) for sx in (1, -1) for sy in (1, -1)]
     pref = {c: var[(1, -c[0] if c[1] > 0 else c[0])][0] for c in corners}
     cap = {c: (NSTOCK - st['nhalf'][pref[c]]) // sum(pref[d] == pref[c] for d in corners) for c in corners}
@@ -533,7 +587,7 @@ def corner_columns(placed, st, var, unit, at_front, chord, nocut=False):
                         f = (q.pts()[:, 2].mean() - ZT) / L
                         q = q.moved((sx * (xa + 2.0 - (sx * q.proj(0)).min()) * f,
                                      sy * (200.0 - (sy * q.proj(1)).min()) * f, 0))
-                    for _ in range(40):                 # clear of the sector ends before going down
+                    for _ in range(120):                # clear of the sector-pair ends (and their boxes) before going down
                         if clearance(q, near) >= GAP:
                             break
                         q = q.moved((sx * 0.5, 0, 0))
@@ -582,14 +636,14 @@ def corner_columns(placed, st, var, unit, at_front, chord, nocut=False):
                 cols.append(f"{q.pc.label}{'*' if kind == 'fresh' else ''}@X={q.t[0]:.0f}")
                 xa = (sx * q.proj(0)).max() + 1.0
                 ncol += 1
-    return [f"- corner columns (runs turned 90 deg; * = from a fresh spare half-sector, else a leftover): "
+    return [f"- corner columns (runs turned 90 deg; * = from a fresh spare sector, else a leftover): "
             f"{len(cols)}: {', '.join(cols)}",
             f"- leftover runs still unused after the corners: {sorted(tuple(r) for r in pool)}"]
 
 
 def build_pinwheel(rows, orient, nneg=5, reuse=False, square=False, min_inside=30.0):
-    """P1: pinwheel of uncut half-sectors, no cuts (PVDIS: annulus width 150 cm ~ one uncut 1..6 run).
-    One arm (the right one, X > 0) is a stack of horizontal bars, each one uncut half-sector run 1..6 with piece 1
+    """P1: pinwheel of uncut sectors, no cuts (PVDIS: annulus width 150 cm ~ one uncut 1..6 run).
+    One arm (the right one, X > 0) is a stack of horizontal bars, each one uncut sector run 1..6 with piece 1
     inward; the other three arms are this arm turned by 90, 180, 270 deg about the beam.
       - `nneg` bars below Y = 0 start on the hole circle (at the bar's inner |Y| edge): they fill the hole corner
         that the next arm leaves open;
@@ -602,8 +656,8 @@ def build_pinwheel(rows, orient, nneg=5, reuse=False, square=False, min_inside=3
       - iron: a bar reaching past RPHYS (physical radius) is cut to its longest run 1..m inside RPHYS (one cut each);
       - reuse (P1r): the cut-off runs m+1..6 are put, whole (no new cut), after the outer end of bars that stop short
         of the outer limit, where they fit (RPHYS, clearance GAP to everything).
-    Stock: a bar's half-sector side follows the quadrant rule (eta tilt opening outward, azimuthal tilt with the
-    track's Y sign). If one side needs more than 32 half-sectors over the four arms, the bars nearest Y = 0 above
+    Stock: a bar's sector side follows the quadrant rule (eta tilt opening outward, azimuthal tilt with the
+    track's Y sign). If one side needs more than 32 sectors over the four arms, the bars nearest Y = 0 above
     it take the other side (azimuthal tilt against the track; the cost shows in the incidence).
     Orientation A: the layout is shifted so the LG tips are at ZF + READOUT (readout space starts at ZF)."""
     var = variants(rows, orient)
@@ -657,7 +711,7 @@ def build_pinwheel(rows, orient, nneg=5, reuse=False, square=False, min_inside=3
             if prev:
                 row = push_row_(row, prev, ys)
             else:
-                shift = GAP / 2 - (ys * p.pts()[:, 1]).min()
+                shift = GAP / 2 - (ys * p.ext_pts()[:, 1]).min()
                 row = [p.moved((0, ys * shift, 0))]
             out += row
             prev = row
@@ -666,7 +720,7 @@ def build_pinwheel(rows, orient, nneg=5, reuse=False, square=False, min_inside=3
         return out
 
     def push_row_(row, prev_row, ys):
-        shift = max((ys * q.pts()[:, 1]).max() for q in prev_row) + 1.0 - min((ys * q.pts()[:, 1]).min() for q in row)
+        shift = max((ys * q.ext_pts()[:, 1]).max() for q in prev_row) + 1.0 - min((ys * q.ext_pts()[:, 1]).min() for q in row)
         row = [q.moved((0, ys * shift, 0)) for q in row]
 
         def clear(s_):
@@ -778,16 +832,16 @@ def build_pinwheel(rows, orient, nneg=5, reuse=False, square=False, min_inside=3
     placed = [p.moved((0, 0, zfront - zmin)) for p in placed]
     nh = {1: 0, -1: 0}
     for q in arm:
-        if q.pc.etas[0] in (101, 99):              # runs starting at piece 1 = one half-sector each
+        if q.pc.etas[0] in (101, 99):              # runs starting at piece 1 = one sector each
             nh[q.pc.half] += 4
     # every bar of one arm against all other bars (the other arms are its turned copies)
     seam_cl = min(clearance(q, [o for o in placed if o is not placed[j]]) for j, q in enumerate(placed[:len(arm)]))
     if seam_cl < GAP - 1e-3:
         raise SystemExit(f'P1 with nneg = {nneg}: bars closer than GAP ({seam_cl:.3f} cm)')
-    used = {('half-sectors', 'z>0 side'): nh[1], ('half-sectors', 'z<0 side'): nh[-1]}
+    used = {('sectors', 'z>0 side'): nh[1], ('sectors', 'z<0 side'): nh[-1]}
     used['_notes'] = [
         f"- pinwheel of uncut 1..6 runs: {len(arm)} bars per arm ({nneg} below Y = 0 {'on the square hole edge' if square else 'on the hole circle'}, {npos} above), "
-        f"4 arms; half-sectors used {nh[1] + nh[-1]} of 64 (per side {nh[1]} / {nh[-1]} of 32); cuts {4 * ncut}",
+        f"4 arms; sectors used {nh[1] + nh[-1]} of 64 (per side {nh[1]} / {nh[-1]} of 32); cuts {4 * ncut}",
         f"- iron (physical R <= {RPHYS:g} cm): bars cut per arm (Y:kept run) {', '.join(trims) or 'none'}; "
         f"bars dropped per arm {dropped}; cut-off runs reused per arm (run@bar Y) {', '.join(reused) or 'none'}; "
         f"cut-off runs left over per arm {['%d..6' % a for _, a in pool]}",
@@ -878,7 +932,7 @@ def incidence(placed):
 # ----------------------------------------------------------------------------- validation
 
 def validate(rows, outdir):
-    """Check the port on one native sPHENIX sector (both halves): clearance between neighbouring blocks and
+    """Check the port on one native sPHENIX sector pair (both halves): clearance between neighbouring blocks and
     LG frusta, and the ray trace from the sPHENIX IP (expect ~uniform depth with thin cracks)."""
     V = np.array([[[r[f'v{i}{c}'] for c in 'xyz'] for i in range(8)] for r in rows])
     A = np.array([[r['ax'], r['ay'], r['az']] for r in rows])
@@ -893,7 +947,7 @@ def validate(rows, outdir):
     sep = separation(V[pi], V[qi])
     sepf = np.minimum(separation(F[pi], V[qi]), separation(F[qi], V[pi]))
     sepff = separation(F[pi], F[qi])
-    lines = ["# Validation on one native sPHENIX sector (192 blocks, both halves)", "",
+    lines = ["# Validation on one native sPHENIX sector pair (192 blocks, both halves)", "",
              f"- neighbour block pairs (centres < 8 cm): {len(sep)}; SAT separation min {sep.min():.4f} cm, "
              f"median {np.median(sep):.4f} cm; pairs overlapping by > 0.001 cm: {(sep < -0.001).sum()} "
              f"(sPHENIX assembly_spacing 0.019 cm)",
@@ -907,11 +961,11 @@ def validate(rows, outdir):
     path = trace(V, np.zeros(3), D, cone_deg=5.0) / X0
     xa = D[:, 0] / D[:, 1] * r0
     za = D[:, 2] / D[:, 1] * r0
-    # sector interior as seen from the IP: between the outermost block LG-face corners, minus 1 cm
+    # sector-pair interior as seen from the IP: between the outermost block LG-face corners, minus 1 cm
     fx = V[:, :4, 0] / V[:, :4, 1] * r0
     inner = (xa > fx.min() + 1) & (xa < fx.max() - 1) & (np.abs(za) < 130) & (np.abs(za) > 2)
     p = path[inner]
-    lines.append(f"- rays from the sPHENIX IP inside the sector (|z| 2..130 cm at r = 97): {inner.sum()}; absorber median "
+    lines.append(f"- rays from the sPHENIX IP inside the sector pair (|z| 2..130 cm at r = 97): {inner.sum()}; absorber median "
                  f"{np.median(p):.1f} X0, 1 % quantile {np.percentile(p, 1):.1f} X0, fraction < 10 X0 {(p < 10).mean():.4f}, "
                  f"no absorber {(p == 0).mean():.4f}")
     lines.append("")
@@ -923,9 +977,9 @@ def validate(rows, outdir):
     fig.colorbar(sc, label='absorber along ray (X0)')
     ax.set_xlabel('z at r = 97 cm (cm)')
     ax.set_ylabel('azimuthal x at r = 97 cm (cm)')
-    ax.set_title('native sPHENIX sector seen from its IP (check of the port and the tracer)')
+    ax.set_title('native sPHENIX sector pair seen from its IP (check of the port and the tracer)')
     fig.tight_layout()
-    fig.savefig(os.path.join(outdir, 'validate_native_sector.png'), dpi=110)
+    fig.savefig(os.path.join(outdir, 'validate_native_sector_pair.png'), dpi=110)
     plt.close(fig)
     return lines
 
@@ -965,6 +1019,10 @@ def report(name, orient, envelope, placed, used, X, Y, path, rtype, inc, outdir)
         f"- z used: {allp[:, 2].min():.1f} .. {allp[:, 2].max():.1f} cm (old EC {ZF:.1f} .. {ZEND_OLD:.1f})",
         f"- block corners projected to z = ZF: R {rv.min():.1f} .. {rv.max():.1f} cm (annulus {RMIN:.0f} .. {RMAX:.0f}); "
         f"blocks with projected centre R < {RMIN:.0f}: {(rc < RMIN).sum()}, R > {RMAX:.0f}: {(rc > RMAX).sum()}",
+        (f"- sector boxes ({BOX}): {sum(len(p.B) for p in placed)}; box z {min(p.B[..., 2].min() for p in placed if len(p.B)):.1f} .. "
+         f"{max(p.B[..., 2].max() for p in placed if len(p.B)):.1f} cm; max physical radius of a box corner "
+         f"{max(np.hypot(p.B[..., 0], p.B[..., 1]).max() for p in placed if len(p.B)):.1f} cm"
+         if any(len(p.B) for p in placed) else f"- sector boxes: none (--box {BOX})"),
         f"- physical radius of block / LG corners: max {np.hypot(allp[:, 0], allp[:, 1]).max():.1f} cm (limit RPHYS {RPHYS:g}, "
         f"magnet endcap at 270); blocks with a corner beyond RPHYS: "
         f"{(np.hypot(*np.concatenate([p.V for p in placed])[..., :2].transpose(2, 0, 1)).max(1) > RPHYS).sum()}",
@@ -1060,9 +1118,9 @@ def main(argv):
     csvpath, outdir = argv[0], argv[1]
     rest = argv[2:]
     global GAP
-    global TOL, FAN, SETUP, ZT, ZF, RMIN, RMAX, ZEND_OLD, L, RPHYS
+    global TOL, FAN, SETUP, ZT, ZF, RMIN, RMAX, ZEND_OLD, L, RPHYS, BOX
     opts = {'--orient': 'A', '--gap': str(GAP), '--tol': str(TOL), '--fan': str(FAN),
-            '--setup': SETUP, '--rphys': str(RPHYS)}
+            '--setup': SETUP, '--rphys': str(RPHYS), '--box': BOX}
     for o in list(opts):
         if o in rest:
             i = rest.index(o)
@@ -1073,19 +1131,21 @@ def main(argv):
     FAN = float(opts['--fan'])
     SETUP = opts['--setup'].upper()
     RPHYS = float(opts['--rphys'])
+    BOX = opts['--box']
+    assert BOX in ('real', 'sim', 'none'), BOX
     ZT, ZF, RMIN, RMAX, ZEND_OLD = SETUPS[SETUP]
     L = ZF - ZT
     rows = load_blocks(csvpath)
     os.makedirs(outdir, exist_ok=True)
     if rest == ['validate']:
         out = validate(rows, outdir)
-        fn = os.path.join(outdir, 'validate_native_sector.md')
+        fn = os.path.join(outdir, 'validate_native_sector_pair.md')
         open(fn, 'w').write('\n'.join(out) + '\n')
         print('\n'.join(out))
         return
     out = []
     for lay in rest or ['S1']:
-        env = f'tol{TOL:g}' if lay.startswith('S') else 'pw'
+        env = (f'tol{TOL:g}' if lay.startswith('S') else 'pw') + ('' if BOX == 'none' else f'_box{BOX}')
         placed, used = build(rows, lay, opts['--orient'])
         X, Y, path, rtype = trace_annulus(placed)
         new = report(lay, opts['--orient'], env, placed, used, X, Y, path, rtype, incidence(placed), outdir)
@@ -1093,10 +1153,11 @@ def main(argv):
         out += new
     envs = f"tol{TOL:g}" if all(r.startswith('S') for r in rest) else 'pw' if all(r.startswith('P') for r in rest) \
         else 'mixed'
+    envs += '' if BOX == 'none' else f'_box{BOX}'
     fn = os.path.join(outdir, f"summary_{opts['--orient']}_{envs}_gap{GAP:g}_{'_'.join(rest)}.md")
     hdr = [f"# Layout study (generated by layout_study.py {' '.join(argv[2:])})", "",
            f"{SETUP} FA: target z = {ZT}, front z = {ZF}, annulus R {RMIN:.0f}-{RMAX:.0f} cm, X0 = {X0} cm, "
-           f"gap {GAP} cm.", ""]
+           f"gap {GAP} cm" + (f" between sector boxes ({BOX} box)." if BOX != 'none' else "."), ""]
     open(fn, 'w').write('\n'.join(hdr + out) + '\n')
 
 

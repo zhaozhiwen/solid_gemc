@@ -2,6 +2,86 @@
 
 Newest first. Insert each entry directly below this paragraph.
 
+## 2026-12-18 — PVDIS comparison views; pattern legend removed
+
+User: add views from other angles to the PVDIS comparison; the pattern plot's legend covered the detector, and the
+piece-type legend is not needed there.
+
+- `layout_figs.py`: `fig_views3d` (3D from upstream and downstream, boxes as wireframes, beam stretched x4),
+  `fig_back` (true-size back view with the iron at R 270), `fig_sidetop` (YZ and XZ of all sectors, z stretched);
+  `draw_blocks(..., legend=False)` for the pattern plot, colours explained in its title. All from `layout_figs.py PVDIS`.
+- `layout_pvdis.md` section 1: the three new figures under the pattern plot.
+
+## 2026-12-18 — box layouts accepted for now
+
+- User: current box layouts are fine for now; re-tuning the recipes deferred. The user will try to get the real
+  sector drawing later. The 5 mm box-to-box gap is noted as open (decision 11), kept for now.
+
+## 2026-12-18 — PVDIS layouts with the real sector box
+
+User: use the real box footprint (171.5 cm, extra length at the piece-6 end); tilted cross-section as in the
+simulation, padded to the TDR depth.
+
+- `layout_study.py`: `box_solid()` and `--box real|sim|none`; every whole sector carries its box solid; the clearance
+  test runs box to box (GAP 0.5 cm); row starts and `rphys` use the extent incl. boxes; output names get `_box<kind>`.
+  Corner-column clear-of-ends loop extended (120 steps) for the longer boxes. No-box runs reproduce the old P1 pieces
+  CSV byte for byte.
+- Real box: cross-section 17.7 cm (front) to 22.8 cm (back), R 90–115.6, 171.5 cm long. Bar pitch 21.8 -> 23.3 cm.
+- Empty (no box / sim box / real box): S1 6.0 / 8.3 / 15.0 %; P1 8.6 / 13.6 / 15.2 %; P2 9.9 / 16.2 / 18.5 %.
+  Real box: 56 of 64 sectors in each; P2 square hole 226 x 226 cm, 8.3 % empty outside it; boxes reach R 360–364 cm.
+- `layout_figs.py`: boxes drawn as outlines (front, top, side, patterns); PVDIS figures now from the `_boxreal` layouts.
+- `layout_pvdis.md` sections 1, 4–8 rewritten with box numbers and a cost table; no-box results kept as a record.
+- Checks: all-pairs box clearance >= 0.499 cm in S1, P1, P2 (real and sim); no-box S1 and P1 reproduce the committed
+  pieces CSVs. End view of `unit_sector_pair.png` now shows the real (tilted, padded) box used. Box front 0.2 cm
+  upstream of the old EC front (decision 2): to fix by anchoring on the box front at the next rerun.
+
+## 2026-12-18 — decision 12: one volume per sector; slide-6 box length measured
+
+- User: one volume per sector (`PLAN.md` decision 12). Two sector volumes (z > 0 side and its mirror image).
+- Slide 6 brackets measured at 300 dpi: 35.1–35.8 px/inch for all three, so drawn to scale; the box bracket ends
+  8.4" past the blocks bracket at the piece-6 end and starts 0.6" before it at eta = 0 (`module_spec.md`).
+
+## 2026-12-18 — terms: sector = 96 blocks; sector box; unit section moved to PVDIS
+
+User: call the 96-block unit a sector (one mechanical structure); keep each sector in its stainless box and include
+the box in the layout (box drawn as lines); check slide 6 against the sPHENIX simulation; SIDIS layout is outdated;
+move the unit section into the PVDIS md with a sector-pair plot.
+
+- Rename (TDR wording): half-sector -> **sector** (96 blocks); the old 192-block "sector" -> **sector pair**. Entries
+  below this one keep the old words.
+  - Files: `module/sphenix_sector_blocks.csv` -> `sphenix_sector_pair_blocks.csv`, `validate_native_sector.*` ->
+    `validate_native_sector_pair.*`, `figs/unit_half_sector.png` -> `unit_sector.png`.
+  - Code: comments and report strings only. Regenerated everything: CSV identical to HEAD, all pieces CSVs identical,
+    summaries differ only in wording (and lines the old summaries predated).
+  - Terms note in `module_spec.md`, `layout_pvdis.md`, `layout_sidis.md`.
+- sPHENIX simulation support (checked in the code): per sector a box of SS310 side and end walls, 0.0762 cm; air
+  dividers; electronics and support only as two cylinders in the macro (1.5 cm Teflon, 0.5 cm SS310).
+- Slide 6 against the simulation (`module_spec.md`, "Sector box"): real box 171.5 cm long (sim 149.4), 25.6 cm deep
+  (sim 19.8), widths match; the extra 20 cm is at the high-eta end. Blocks do not fit an untilted TDR wedge.
+- `layout_study.py`: `sim_box_section()` and box constants (not used by the layouts yet); port check: all blocks and
+  LGs at least 0.278 cm inside the simulation box (expected 0.273).
+- New figure `module/figs/unit_sector_pair.png` (sector pair, boxes as lines); unit figures now made by
+  `layout_figs.py PVDIS`. Unit section moved from `layout_sidis.md` to `layout_pvdis.md` section 3 (sections renumbered).
+- `PLAN.md`: decision 13 (sector box); Phase 3 volumes include the box (real footprint to be confirmed); a 0.5 cm
+  back plate only as a proposal (conflicts with decision 3); decision 12 reopened; status notes SIDIS outdated. `layout_sidis.md` marked outdated.
+
+## 2026-12-18 — plan: real fibers from the start; 22 distinct block shapes
+
+User: no homogenized material; build the blocks with fibers directly.
+
+- `PLAN.md`:
+  - decision 4 changed;
+  - Phase 3 is now block geometry with fibers (sensitive fiber cores, `CopyOf` hierarchy, first a standalone block /
+    half-sector test for CPU, memory and sampling fraction);
+  - Phase 4 is now performance;
+  - decision 12 proposal written down;
+  - Phase 3 gcard now from the PVDIS moved gcard.
+- Block shapes (from `module/sphenix_sector_blocks.csv`, G4Trap parameters):
+  - 4 φ blocks per η row identical; the 3 central rows per side identical, so 22 shapes per half-sector;
+  - every z < 0 block equals its z > 0 partner turned 180° about its axis (all 24 rows checked), so 22 in total.
+  - My earlier "43" counted the z < 0 parameter sets as new shapes; the earlier plan's "24" ignored the shared
+    central rows.
+
 ## 2026-12-18 — depth plots show the whole covered area; layout_pvdis.md reviewed
 
 - `layout_figs.py`:
